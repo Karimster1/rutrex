@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<meta name="description" content="Rutrex: registra tus rutas en bici sin anuncios.">
+<title>Rutrex</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icon.svg" alt=""><span>Rutrex</span></div>
+  <div id="gpsBadge" class="gps off" title="Estado del GPS"><i></i><span>GPS apagado</span></div>
+</header>
+
+<main>
+  <!-- ====== GRABAR ====== -->
+  <section id="view-record" class="view">
+    <div id="simBanner" class="sim-banner" hidden>
+      Modo simulación · ruta de prueba
+      <select id="simSpeed" aria-label="Velocidad de simulación">
+        <option value="1">×1</option><option value="5" selected>×5</option><option value="20">×20</option><option value="60">×60</option>
+      </select>
+    </div>
+
+    <div class="hero">
+      <div class="hero-label">Tiempo en movimiento</div>
+      <div id="mTime" class="hero-time">0:00:00</div>
+      <div id="autoPause" class="autopause" hidden>Pausa automática</div>
+    </div>
+
+    <div class="grid">
+      <div class="stat big"><div class="lbl">Distancia</div><div class="val"><b id="mDist">0,00</b><small>km</small></div></div>
+      <div class="stat big"><div class="lbl">Velocidad</div><div class="val"><b id="mSpd">0,0</b><small>km/h</small></div></div>
+      <div class="stat"><div class="lbl">Vel. media</div><div class="val"><b id="mAvg">0,0</b><small>km/h</small></div></div>
+      <div class="stat"><div class="lbl">Vel. máxima</div><div class="val"><b id="mMax">0,0</b><small>km/h</small></div></div>
+      <div class="stat"><div class="lbl">Altitud</div><div class="val"><b id="mEle">–</b><small>m</small></div></div>
+      <div class="stat"><div class="lbl">Pendiente</div><div class="val"><b id="mGrade">0</b><small>%</small></div></div>
+      <div class="stat"><div class="lbl">Desnivel +</div><div class="val up"><b id="mGain">0</b><small>m</small></div></div>
+      <div class="stat"><div class="lbl">Desnivel −</div><div class="val down"><b id="mLoss">0</b><small>m</small></div></div>
+      <div class="stat"><div class="lbl">Tiempo total</div><div class="val"><b id="mElapsed">0:00:00</b></div></div>
+      <div class="stat"><div class="lbl">Calorías</div><div class="val"><b id="mKcal">0</b><small>kcal</small></div></div>
+    </div>
+
+    <div class="card map-card">
+      <div id="map" class="map"></div>
+      <button id="btnCenter" class="map-btn" title="Centrar en mi posición">◎</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Perfil de altura</div>
+      <canvas id="profile" class="profile" height="110"></canvas>
+    </div>
+
+    <div class="controls">
+      <button id="btnStart" class="btn go">▶ Iniciar ruta</button>
+      <button id="btnPause" class="btn warn" hidden>❚❚ Pausar</button>
+      <button id="btnResume" class="btn go" hidden>▶ Reanudar</button>
+      <button id="btnStop" class="btn stop" hidden>■ Terminar</button>
+    </div>
+    <p id="hint" class="hint"></p>
+  </section>
+
+  <!-- ====== HISTORIAL ====== -->
+  <section id="view-history" class="view" hidden>
+    <div class="totals" id="totals"></div>
+    <div id="rideList" class="ride-list"></div>
+  </section>
+
+  <!-- ====== DETALLE ====== -->
+  <section id="view-detail" class="view" hidden>
+    <button class="back" id="btnBack">‹ Historial</button>
+    <h2 id="dTitle"></h2>
+    <div class="sub" id="dDate"></div>
+    <div class="grid" id="dStats"></div>
+    <div class="card map-card"><div id="dMap" class="map"></div></div>
+    <div class="card">
+      <div class="card-title">Perfil de altura</div>
+      <canvas id="dProfile" class="profile" height="130"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-title">Velocidad</div>
+      <canvas id="dSpeed" class="profile" height="110"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-title">Parciales por kilómetro</div>
+      <table class="splits" id="dSplits"></table>
+    </div>
+    <div class="controls">
+      <button class="btn ghost" id="btnRename">✎ Renombrar</button>
+      <button class="btn go" id="btnGpx">⤓ Exportar GPX</button>
+      <button class="btn stop" id="btnDelete">🗑 Eliminar</button>
+    </div>
+  </section>
+
+  <!-- ====== ESTADÍSTICAS ====== -->
+  <section id="view-stats" class="view" hidden>
+    <div class="seg" id="stPeriod">
+      <button data-p="week">Semana</button><button data-p="month" class="on">Mes</button><button data-p="year">Año</button><button data-p="all">Todo</button>
+    </div>
+    <div class="period-nav">
+      <button id="stPrev" aria-label="Período anterior">‹</button>
+      <div id="stTitle"></div>
+      <button id="stNext" aria-label="Período siguiente">›</button>
+    </div>
+    <div class="grid" id="stSummary"></div>
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">Evolución</div>
+        <div class="chips" id="stMetric">
+          <button data-m="km" class="on">Km</button><button data-m="time">Horas</button><button data-m="gain">Desnivel</button><button data-m="rides">Rutas</button>
+        </div>
+      </div>
+      <canvas id="stChart" class="profile" height="170"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-title">Recorridos del período</div>
+      <div id="stList"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Récords personales</div>
+      <div id="stRecords" class="records"></div>
+    </div>
+  </section>
+
+  <!-- ====== AJUSTES ====== -->
+  <section id="view-settings" class="view" hidden>
+    <div class="card form">
+      <label>Tu peso (kg) <small>para estimar calorías</small>
+        <input type="number" id="sWeight" min="30" max="200" step="1">
+      </label>
+      <label class="row">Pausa automática al detenerte
+        <input type="checkbox" id="sAutoPause">
+      </label>
+      <label class="row">Mantener pantalla encendida
+        <input type="checkbox" id="sWake">
+      </label>
+      <label class="row">Modo simulación (probar sin moverse)
+        <input type="checkbox" id="sSim">
+      </label>
+      <label>Precisión GPS mínima (m) <small>se descartan puntos peores</small>
+        <input type="number" id="sAcc" min="5" max="100" step="5">
+      </label>
+    </div>
+    <div class="card form">
+      <div class="card-title">Datos</div>
+      <button class="btn ghost" id="btnImport">⤒ Importar GPX</button>
+      <input type="file" id="fileGpx" accept=".gpx,application/gpx+xml" hidden>
+      <button class="btn stop" id="btnWipe">Borrar todo el historial</button>
+    </div>
+    <p class="hint">Rutrex guarda todo en este dispositivo. Sin cuentas, sin anuncios, sin suscripciones.</p>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-view="record" class="on"><span>●</span>Grabar</button>
+  <button data-view="history"><span>☰</span>Historial</button>
+  <button data-view="stats"><span>▥</span>Estadísticas</button>
+  <button data-view="settings"><span>⚙</span>Ajustes</button>
+</nav>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="app.js"></script>
+</body>
+</html>

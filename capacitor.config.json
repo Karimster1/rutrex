@@ -1,0 +1,7 @@
+{
+  "appId": "cl.rutrex.app",
+  "appName": "Rutrex",
+  "webDir": "www",
+  "android": { "allowMixedContent": false },
+  "backgroundColor": "#0f1216"
+}

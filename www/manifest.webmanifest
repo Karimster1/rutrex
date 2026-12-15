@@ -1,0 +1,15 @@
+{
+  "name": "Rutrex · Rutas en bici",
+  "short_name": "Rutrex",
+  "description": "Registra tus rutas en bici: tiempo, distancia, velocidad y altura. Sin anuncios.",
+  "lang": "es-CL",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1216",
+  "theme_color": "#0f1216",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "rutrex", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "8765", "--directory", "www"], "port": 8765 }
+  ]
+}

@@ -1,0 +1,81 @@
+name: Compilar APK Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar dependencias
+        run: npm install --legacy-peer-deps
+
+      - name: Crear proyecto Android
+        run: npx cap add android
+
+      - name: Permisos de GPS en segundo plano
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n</manifest>#' $M
+          sed -i 's#android:name=".MainActivity"#android:name=".MainActivity"\n            android:screenOrientation="portrait"#' $M
+          cat $M
+
+      - name: Versión
+        run: |
+          sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -n version android/app/build.gradle
+
+      - name: Íconos
+        run: |
+          sudo apt-get install -y librsvg2-bin > /dev/null
+          mkdir -p assets
+          rsvg-convert -w 1024 -h 1024 www/icon.svg -o assets/icon-only.png
+          rsvg-convert -w 1024 -h 1024 www/icon.svg -o assets/icon-foreground.png
+          convert -size 1024x1024 xc:'#ff6a1a' assets/icon-background.png || rsvg-convert -w 1024 -h 1024 www/icon.svg -o assets/icon-background.png
+          npx capacitor-assets generate --android --iconBackgroundColor '#ff6a1a' --splashBackgroundColor '#0f1216' || echo "Sin íconos personalizados"
+
+      - name: Sincronizar web
+        run: npx cap sync android
+
+      - name: Compilar
+        run: cd android && ./gradlew assembleRelease --no-daemon
+
+      - name: Firmar APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > rutrex.jks
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/zipalign -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          $BT/apksigner sign --ks rutrex.jks --ks-pass env:KEYSTORE_PASS --ks-key-alias rutrex --out Rutrex.apk aligned.apk
+          $BT/apksigner verify Rutrex.apk && rm rutrex.jks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rutrex-apk
+          path: Rutrex.apk
+
+      - name: Publicar versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" Rutrex.apk \
+            --title "Rutrex 1.0.${{ github.run_number }}" \
+            --notes "Descarga **Rutrex.apk** desde el celular e instálala." --latest
