@@ -30,6 +30,7 @@ function rideName(t) {
 // ---------- ajustes ----------
 const DEF = { weight: 75, autoPause: true, wake: true, sim: false, acc: 30 };
 const S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('rutrex_settings') || '{}'));
+if (S.acc < 15) S.acc = DEF.acc;
 const saveSettings = () => localStorage.setItem('rutrex_settings', JSON.stringify(S));
 
 // ---------- base de datos (IndexedDB) ----------
@@ -680,7 +681,7 @@ async function init() {
   // ajustes
   $('sWeight').value = S.weight; $('sAutoPause').checked = S.autoPause; $('sWake').checked = S.wake; $('sSim').checked = S.sim; $('sAcc').value = S.acc;
   $('sWeight').onchange = e => { S.weight = Math.min(200, Math.max(30, +e.target.value || DEF.weight)); saveSettings(); };
-  $('sAcc').onchange = e => { S.acc = Math.min(100, Math.max(5, +e.target.value || DEF.acc)); saveSettings(); };
+  $('sAcc').onchange = e => { S.acc = Math.min(100, Math.max(15, +e.target.value || DEF.acc)); e.target.value = S.acc; saveSettings(); };
   $('sAutoPause').onchange = e => { S.autoPause = e.target.checked; saveSettings(); };
   $('sWake').onchange = e => { S.wake = e.target.checked; saveSettings(); };
   $('sSim').onchange = e => {
