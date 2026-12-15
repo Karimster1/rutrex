@@ -259,7 +259,7 @@ const now = () => Sim.now();
 
 // En la app Android (Capacitor) se usa un servicio en primer plano: el GPS sigue con la pantalla bloqueada.
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-const plugin = name => NATIVE && ((window.Capacitor.Plugins || {})[name] || (window.Capacitor.registerPlugin && window.Capacitor.registerPlugin(name)));
+const plugin = name => NATIVE && ((window.Capacitor.registerPlugin && window.Capacitor.registerPlugin(name)) || (window.Capacitor.Plugins || {})[name]);
 const BG = plugin('BackgroundGeolocation');
 let watchId = null, bgId = null;
 function startSource() {
@@ -268,7 +268,7 @@ function startSource() {
   if (S.sim) { Sim.mult = +$('simSpeed').value; Sim.start(); setBadge('good', 'GPS simulado'); return; }
   if (BG) {
     setBadge('fair', 'Buscando GPS…');
-    BG.addWatcher({ backgroundTitle: 'Rutrex está grabando tu ruta', backgroundMessage: 'Toca para volver a la app.',
+    Promise.resolve(BG.addWatcher({ backgroundTitle: 'Rutrex está grabando tu ruta', backgroundMessage: 'Toca para volver a la app.',
       requestPermissions: true, stale: false, distanceFilter: 0 }, (loc, err) => {
       if (err) {
         setBadge('bad', 'Sin permiso');
@@ -276,7 +276,7 @@ function startSource() {
         return;
       }
       onPosition({ coords: { latitude: loc.latitude, longitude: loc.longitude, altitude: loc.altitude, accuracy: loc.accuracy, speed: loc.speed }, timestamp: loc.time });
-    }).then(id => (bgId = id));
+    })).then(id => (bgId = id));
     return;
   }
   if (!('geolocation' in navigator)) { setBadge('bad', 'Sin GPS'); hint('Este navegador no tiene geolocalización. Activa el modo simulación en Ajustes para probar.'); return; }
