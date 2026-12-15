@@ -10,8 +10,10 @@ Público: el autor y sus amigos/ciclistas. Estilo: oscuro, acento naranjo #ff6a1
     clase `Tracker` (filtros GPS, distancia, desnivel con histéresis 3 m, parciales, kcal por MET), mapas Leaflet (`makeMap`, con respaldo en canvas),
     simulación `Sim` (ruta falsa por Santiago, ×1–×60), grabación, historial, detalle, GPX, estadísticas (`renderStats`), actualizaciones (`checkUpdate`), `init()`.
   - `clip.js`: clip animado 9:16 (720×1280, 10 s: `CLIP.DRAW` 8000 + `HOLD` 2000). Estela eléctrica azul + ruta carbonizada (`drawRouteFx`, aleatorio determinista con `hash`).
-    Video MP4 con WebCodecs + mp4-muxer cargado desde jsDelivr (`encodeMp4`); MediaRecorder solo como respaldo (da MP4 fragmentado con duración 0, evitarlo).
+    Video MP4 con WebCodecs + mp4-muxer local (`encodeMp4`, funciona sin internet); MediaRecorder solo como respaldo (da MP4 fragmentado con duración 0, evitarlo).
     Guardar: Filesystem → `Movies/Rutrex` (Galería). Compartir: Share plugin. En web: descarga / `navigator.share`.
+  - `vendor/`: Leaflet 1.9.4 y mp4-muxer 5.1.3 sin modificar, con su LICENSE. No usar CDN: la app debe funcionar sin internet (solo las teselas del mapa lo necesitan).
+    Si se agrega o actualiza una librería, sumarla a `SHELL` y subir la versión de `CACHE` en `sw.js`.
   - `sw.js` (caché offline; se registra solo en web, no en nativo), `manifest.webmanifest`, `icon.svg`.
 - `capacitor.config.json` (appId `cl.rutrex.app`, webDir `www`, logging production y depuración WebView activadas).
 - `package.json`: Capacitor 6 + plugins app, filesystem, share, `@capacitor-community/background-geolocation` (GPS con pantalla bloqueada).

@@ -277,7 +277,7 @@ function drawClipFrame(g, r, P, prog, hold, tMs = performance.now()) {
 function clipFit(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 3 && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }
 const easeInOut = t => -(Math.cos(Math.PI * t) - 1) / 2;
 
-const MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js';
+const MUXER_URL = 'vendor/mp4-muxer/mp4-muxer.js';
 function loadMuxer() {
   if (window.Mp4Muxer) return Promise.resolve(true);
   return new Promise(res => { const sc = document.createElement('script'); sc.src = MUXER_URL; sc.onload = () => res(!!window.Mp4Muxer); sc.onerror = () => res(false); document.head.appendChild(sc); });
