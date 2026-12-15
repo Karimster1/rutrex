@@ -1,0 +1,43 @@
+# Rutrex — app de rutas en bici (sin anuncios)
+
+Idioma de todo el contenido: español (Chile). Números con `toLocaleString('es-CL')` (helper `nf`).
+Público: el autor y sus amigos/ciclistas. Estilo: oscuro, acento naranjo #ff6a1a, «toque artístico, efecto wow».
+
+## Estructura
+- `www/` = la app web (PWA) y lo que Capacitor empaqueta en Android.
+  - `index.html`: vistas `section.view` (record, history, detail, stats, settings) + barra `.tabs`.
+  - `app.js`: utilidades, ajustes `S` (localStorage `rutrex_settings`), IndexedDB `DB` (stores `rides`, `kv`: `current` = ruta en curso),
+    clase `Tracker` (filtros GPS, distancia, desnivel con histéresis 3 m, parciales, kcal por MET), mapas Leaflet (`makeMap`, con respaldo en canvas),
+    simulación `Sim` (ruta falsa por Santiago, ×1–×60), grabación, historial, detalle, GPX, estadísticas (`renderStats`), actualizaciones (`checkUpdate`), `init()`.
+  - `clip.js`: clip animado 9:16 (720×1280, 10 s: `CLIP.DRAW` 8000 + `HOLD` 2000). Estela eléctrica azul + ruta carbonizada (`drawRouteFx`, aleatorio determinista con `hash`).
+    Video MP4 con WebCodecs + mp4-muxer cargado desde jsDelivr (`encodeMp4`); MediaRecorder solo como respaldo (da MP4 fragmentado con duración 0, evitarlo).
+    Guardar: Filesystem → `Movies/Rutrex` (Galería). Compartir: Share plugin. En web: descarga / `navigator.share`.
+  - `sw.js` (caché offline; se registra solo en web, no en nativo), `manifest.webmanifest`, `icon.svg`.
+- `capacitor.config.json` (appId `cl.rutrex.app`, webDir `www`, logging production y depuración WebView activadas).
+- `package.json`: Capacitor 6 + plugins app, filesystem, share, `@capacitor-community/background-geolocation` (GPS con pantalla bloqueada).
+- `.github/workflows/android.yml`: en cada push a main crea el proyecto Android (`cap add android`), parcha permisos en el manifest,
+  versionCode = run_number, versión `1.0.<run>`, íconos desde icon.svg, firma con secretos `KEYSTORE_B64`/`KEYSTORE_PASS`, publica Release con `Rutrex.apk`.
+  Las notas del release = mensaje del commit (se muestran en el aviso «Nueva versión»). Usar `[skip ci]` en commits que no deben generar versión.
+- `.github/workflows/pages.yml`: publica `www/` en https://karimster1.github.io/rutrex/
+- `keystore/` (NO va a git): llave de firma. Si se pierde, no se puede actualizar sin desinstalar (se borran las rutas).
+
+## Plugins nativos desde JS
+Sin bundler: `plugin(name)` usa `Capacitor.registerPlugin(name)` primero (las versiones legacy de `Capacitor.Plugins` devuelven ids en vez de promesas → rompía el arranque).
+
+## Repositorio y distribución
+- Repo público: https://github.com/Karimster1/rutrex (gh CLI ya autenticado).
+- Enlace permanente a la última APK: https://github.com/Karimster1/rutrex/releases/latest/download/Rutrex.apk
+- La app (≥1.0.6) revisa la API de releases al abrir (cada 3 h) y muestra un aviso «Actualizar» que descarga la APK nueva.
+
+## Probar
+- Navegador: `.claude/launch.json` → servidor `rutrex` (python http.server en `www`, puerto 8765). Activar Ajustes → Modo simulación.
+- Teléfono del autor: Samsung Galaxy A50 (Android 11), serial `R28M52AG8EB`, conectado por USB con adb autorizado.
+  - Instalar: `gh release download -R Karimster1/rutrex --pattern Rutrex.apk -D apk --clobber; adb install -r apk/Rutrex.apk`
+  - `install -r` no siempre mata el proceso viejo: hacer `adb shell am force-stop cl.rutrex.app` y relanzar con `monkey -p cl.rutrex.app 1`.
+  - Controlar la WebView: `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>` + un cliente CDP mínimo en Python (Runtime.evaluate).
+    En Git Bash usar `MSYS_NO_PATHCONV=1` para rutas `/sdcard/...` y `PYTHONIOENCODING=utf-8` al imprimir.
+  - Después de probar, borrar rutas y videos de prueba del teléfono y dejar `S.sim = false`.
+
+## Pendiente / ideas
+- Texto del ajuste de precisión GPS: aclarar que es «margen de error del GPS», no distancia recorrida (el usuario lo confundió).
+- Posible Play Store (actualización 100 % automática; USD 25 y revisión del permiso de ubicación en segundo plano).
