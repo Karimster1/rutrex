@@ -1,5 +1,5 @@
 // Service worker: deja la app funcionando sin conexión (los mapas necesitan internet).
-const CACHE = 'rutrex-v3';
+const CACHE = 'rutrex-v4';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'clip.js', 'icon.svg', 'manifest.webmanifest',
   'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js', 'vendor/mp4-muxer/mp4-muxer.js'];
 

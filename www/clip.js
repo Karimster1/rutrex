@@ -330,6 +330,7 @@ async function openClip(r) {
   const canvas = $('clipCanvas'), g = canvas.getContext('2d');
   g.fillStyle = '#0f1216'; g.fillRect(0, 0, CLIP.W, CLIP.H);
   g.fillStyle = '#8e9aa8'; g.font = '30px system-ui'; g.fillText('Cargando mapa…', 250, 640);
+  $('clipSave').textContent = '⤓ Guardar video';
   $('clipModal').hidden = false; $('clipSave').disabled = $('clipShare').disabled = true;
   $('clipStatus').textContent = 'Preparando la animación…';
   clipState = { ride: r, canvas, blob: null, mime: pickMime() };
@@ -392,7 +393,10 @@ async function saveClip(share) {
   const ext = st.blob.type.includes('mp4') ? 'mp4' : 'webm';
   const dt = new Date(st.ride.start), ymd = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
   const name = `Rutrex_${ymd}_${nf(st.ride.dist / 1000, 1).replace(',', '-')}km.${ext}`;
-  const FS = plugin('Filesystem');
+  const FS = plugin('Filesystem'), btn = $('clipSave'), label = btn.textContent;
+  const saved = msg => { if (clipState === st) { btn.textContent = '✔ Guardado'; $('clipStatus').textContent = msg; } toast(msg, 3500); };
+  btn.disabled = $('clipShare').disabled = true;
+  if (!share) btn.textContent = 'Guardando…';
   try {
     if (FS) {
       const data = await blobToB64(st.blob);
@@ -400,8 +404,8 @@ async function saveClip(share) {
         const w = await FS.writeFile({ path: name, data, directory: 'CACHE' });
         await plugin('Share').share({ title: st.ride.name, text: `${st.ride.name} · ${nf(st.ride.dist / 1000, 1)} km con Rutrex`, files: [w.uri], dialogTitle: 'Compartir ruta' });
       } else {
-        try { await FS.writeFile({ path: `Movies/Rutrex/${name}`, data, directory: 'EXTERNAL_STORAGE', recursive: true }); toast('Video guardado en la Galería (Movies/Rutrex) ✔', 3500); }
-        catch (e) { await FS.writeFile({ path: `Rutrex/${name}`, data, directory: 'DOCUMENTS', recursive: true }); toast('Video guardado en Documentos/Rutrex ✔', 3500); }
+        try { await FS.writeFile({ path: `Movies/Rutrex/${name}`, data, directory: 'EXTERNAL_STORAGE', recursive: true }); saved('Video guardado en la Galería (Movies/Rutrex) ✔'); }
+        catch (e) { await FS.writeFile({ path: `Rutrex/${name}`, data, directory: 'DOCUMENTS', recursive: true }); saved('Video guardado en Documentos/Rutrex ✔'); }
       }
       return;
     }
@@ -409,9 +413,11 @@ async function saveClip(share) {
     if (share && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: st.ride.name }); return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    toast(share ? 'Tu navegador no permite compartir: se descargó el video.' : 'Video descargado ✔');
+    saved(share ? 'Tu navegador no permite compartir: se descargó el video.' : 'Video descargado ✔');
   } catch (e) {
     if (e && (e.name === 'AbortError' || /cancel/i.test(e.message || ''))) return;
-    console.error(e); toast('No se pudo guardar: ' + (e.message || e));
+    console.error(e); toast('No se pudo guardar: ' + (e.message || e), 5000);
+  } finally {
+    if (clipState === st) { btn.disabled = $('clipShare').disabled = false; if (btn.textContent === 'Guardando…') btn.textContent = label; }
   }
 }

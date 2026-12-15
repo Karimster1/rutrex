@@ -69,6 +69,7 @@
       <button id="btnResume" class="btn go" hidden>▶ Reanudar</button>
       <button id="btnStop" class="btn stop" hidden>■ Terminar</button>
     </div>
+    <button id="btnEco" class="btn ghost eco-btn" hidden>☾ Pantalla de ahorro</button>
     <p id="hint" class="hint"></p>
   </section>
 
@@ -147,12 +148,22 @@
       <label class="row">Mantener pantalla encendida
         <input type="checkbox" id="sWake">
       </label>
+      <label class="row"><span>Pantalla de ahorro automática<br><small>Grabando y sin tocar el teléfono por 30 s, queda en negro con lo esencial. Toca para volver.</small></span>
+        <input type="checkbox" id="sEco">
+      </label>
       <label class="row">Modo simulación (probar sin moverse)
         <input type="checkbox" id="sSim">
       </label>
       <label>Descartar puntos GPS con error mayor a (m) <small>Recomendado: 30. Si lo bajas mucho, la ruta queda con huecos.</small>
         <input type="number" id="sAcc" min="15" max="100" step="5">
       </label>
+    </div>
+    <div class="card form" id="batCard" hidden>
+      <div class="card-title">Batería en rutas largas</div>
+      <small><b>Sin ahorro de energía:</b> bloquea el teléfono y Rutrex sigue grabando. Es lo que menos gasta.<br><br>
+        <b>Con ahorro de energía:</b> muchos teléfonos apagan el GPS junto con la pantalla. No lo bloquees: usa la pantalla de ahorro.<br><br>
+        Si la grabación se corta sola, entra a Batería y quita la optimización para Rutrex.</small>
+      <button class="btn ghost" id="btnBattery">Abrir ajustes de Rutrex en Android</button>
     </div>
     <div class="card form">
       <div class="card-title">Datos</div>
@@ -174,6 +185,14 @@
   <button data-view="stats"><span>▥</span>Estadísticas</button>
   <button data-view="settings"><span>⚙</span>Ajustes</button>
 </nav>
+
+<div id="eco" class="eco" hidden>
+  <div id="ecoBox">
+    <b id="eSpd">0,0</b><span>km/h</span>
+    <div><i id="eDist">0,00</i> km · <i id="eTime">0:00</i> h</div>
+    <small>Grabando · toca para volver</small>
+  </div>
+</div>
 
 <div id="toast" class="toast" hidden></div>
 

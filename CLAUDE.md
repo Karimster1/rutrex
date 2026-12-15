@@ -15,13 +15,21 @@ Público: el autor y sus amigos/ciclistas. Estilo: oscuro, acento naranjo #ff6a1
   - `vendor/`: Leaflet 1.9.4 y mp4-muxer 5.1.3 sin modificar, con su LICENSE. No usar CDN: la app debe funcionar sin internet (solo las teselas del mapa lo necesitan).
     Si se agrega o actualiza una librería, sumarla a `SHELL` y subir la versión de `CACHE` en `sw.js`.
   - `sw.js` (caché offline; se registra solo en web, no en nativo), `manifest.webmanifest`, `icon.svg`.
-- `capacitor.config.json` (appId `cl.rutrex.app`, webDir `www`, logging production y depuración WebView activadas).
+- `capacitor.config.json` (appId `cl.rutrex.app`, webDir `www`, depuración WebView activada; `useLegacyBridge: true` es obligatorio: sin él Android corta el GPS a los 5 min en segundo plano; logging `debug` = la APK publicada no escribe cada punto GPS en logcat).
 - `package.json`: Capacitor 6 + plugins app, filesystem, share, `@capacitor-community/background-geolocation` (GPS con pantalla bloqueada).
 - `.github/workflows/android.yml`: en cada push a main crea el proyecto Android (`cap add android`), parcha permisos en el manifest,
   versionCode = run_number, versión `1.0.<run>`, íconos desde icon.svg, firma con secretos `KEYSTORE_B64`/`KEYSTORE_PASS`, publica Release con `Rutrex.apk`.
   Las notas del release = mensaje del commit (se muestran en el aviso «Nueva versión»). Usar `[skip ci]` en commits que no deben generar versión.
 - `.github/workflows/pages.yml`: publica `www/` en https://karimster1.github.io/rutrex/
 - `keystore/` (NO va a git): llave de firma. Si se pierde, no se puede actualizar sin desinstalar (se borran las rutas).
+
+## Batería (prioridad del autor: rutas largas con ahorro de energía)
+- Samsung/Android con ahorro de energía apaga el GPS al apagarse la pantalla (`gps_mode=1` en `adb shell dumpsys power`); ninguna app puede evitarlo.
+  Por eso existe `Eco` (pantalla negra con wake lock, automática tras 30 s sin tocar: ajuste `S.eco`). Sin ahorro de energía, lo que menos gasta es bloquear el teléfono.
+- Nada de `requestAnimationFrame` permanente: `tick()` corre 1 vez/s y solo dibuja si `uiActive()`. Con la pantalla oculta solo se registra el punto; `refreshLive()` pone al día al volver.
+- El costo por punto no debe crecer con el largo de la ruta: `makeMap().route` agrega tramos de 300 y `persistCurrent` guarda bloques de 500 (`cur:NNNNNN`) cada 30 s. Leer siempre con `loadCurrent()`.
+- GPS: `distanceFilter` 5 m y servicio en primer plano solo al grabar (`sourceForRide`).
+- Los avisos (`.toast`, z-index 4000) deben quedar sobre la ventana del clip (3000).
 
 ## Plugins nativos desde JS
 Sin bundler: `plugin(name)` usa `Capacitor.registerPlugin(name)` primero (las versiones legacy de `Capacitor.Plugins` devuelven ids en vez de promesas → rompía el arranque).

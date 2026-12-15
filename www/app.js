@@ -28,7 +28,7 @@ function rideName(t) {
 }
 
 // ---------- ajustes ----------
-const DEF = { weight: 75, autoPause: true, wake: true, sim: false, acc: 30 };
+const DEF = { weight: 75, autoPause: true, wake: true, eco: true, sim: false, acc: 30 };
 const S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('rutrex_settings') || '{}'));
 if (S.acc < 15) S.acc = DEF.acc;
 const saveSettings = () => localStorage.setItem('rutrex_settings', JSON.stringify(S));
@@ -126,8 +126,9 @@ class Tracker {
   }
   summary() {
     const eles = this.points.map(p => p.ele).filter(e => e != null);
+    const ext = f => eles.length ? eles.reduce((a, b) => f(a, b)) : null;
     return { dist: this.dist, moving: this.moving, gain: this.gain, loss: this.loss, maxSpd: this.maxSpd, kcal: this.kcal,
-      eleMin: eles.length ? Math.min(...eles) : null, eleMax: eles.length ? Math.max(...eles) : null, splits: this.splits };
+      eleMin: ext(Math.min), eleMax: ext(Math.max), splits: this.splits };
   }
 }
 
@@ -137,13 +138,18 @@ function makeMap(el) {
     const m = L.map(el, { zoomControl: false, attributionControl: true }).setView([-33.4372, -70.6345], 13);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
     const lines = L.layerGroup().addTo(m);
-    let me = null, start = null;
+    let me = null, start = null, line = null, lineG = null, lineN = 0, drawn = 0;
     return {
       route(points) {
-        lines.clearLayers();
-        const segs = {};
-        points.forEach(p => (segs[p.g] = segs[p.g] || []).push([p.lat, p.lon]));
-        Object.values(segs).forEach(s => L.polyline(s, { color: '#ff6a1a', weight: 5, opacity: .95 }).addTo(lines));
+        // solo agrega los puntos nuevos, en tramos de 300: el costo no crece con el largo de la ruta
+        while (drawn < points.length) {
+          const p = points[drawn], prev = points[drawn - 1], add = [];
+          const fresh = !line || p.g !== lineG || lineN >= 300;
+          if (fresh) { lineG = p.g; lineN = 0; if (prev && prev.g === p.g) add.push([prev.lat, prev.lon]); }
+          while (drawn < points.length && points[drawn].g === lineG && lineN < 300) { add.push([points[drawn].lat, points[drawn].lon]); drawn++; lineN++; }
+          if (fresh) line = L.polyline(add, { color: '#ff6a1a', weight: 5 }).addTo(lines);
+          else line.setLatLngs(line.getLatLngs().concat(add));
+        }
         if (points.length) {
           const a = points[0];
           if (start) start.setLatLng([a.lat, a.lon]); else start = L.circleMarker([a.lat, a.lon], { radius: 6, color: '#fff', fillColor: '#22c55e', fillOpacity: 1, weight: 2 }).addTo(m);
@@ -153,12 +159,12 @@ function makeMap(el) {
       me(lat, lon, follow) {
         if (!me) me = L.marker([lat, lon], { icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [16, 16], iconAnchor: [11, 11] }) }).addTo(m);
         else me.setLatLng([lat, lon]);
-        if (follow) m.panTo([lat, lon], { animate: true });
+        if (follow) m.panTo([lat, lon], { animate: !ride });
       },
       center(lat, lon) { m.setView([lat, lon], Math.max(m.getZoom(), 15)); },
       fit(points) { if (points.length > 1) m.fitBounds(points.map(p => [p.lat, p.lon]), { padding: [20, 20] }); else if (points.length) m.setView([points[0].lat, points[0].lon], 15); },
       resize() { m.invalidateSize(); },
-      reset() { lines.clearLayers(); if (start) { m.removeLayer(start); start = null; } },
+      reset() { lines.clearLayers(); line = null; drawn = 0; if (start) { m.removeLayer(start); start = null; } },
     };
   }
   // respaldo sin internet: traza la ruta en un canvas
@@ -187,7 +193,7 @@ function drawSeries(canvas, xs, ys, { color = '#ff6a1a', unit = 'm', dec = 0 } =
   const idx = ys.map((y, i) => i).filter(i => ys[i] != null);
   g.font = `${11 * dp}px system-ui`; g.fillStyle = '#8e9aa8';
   if (idx.length < 2) { g.fillText('Sin datos todavía', 8 * dp, h / 2); return; }
-  let y0 = Math.min(...idx.map(i => ys[i])), y1 = Math.max(...idx.map(i => ys[i]));
+  let y0 = Infinity, y1 = -Infinity; idx.forEach(i => { y0 = Math.min(y0, ys[i]); y1 = Math.max(y1, ys[i]); });
   if (y1 - y0 < 10) { const m = (y0 + y1) / 2; y0 = m - 5; y1 = m + 5; }
   const x0 = xs[idx[0]], x1 = xs[idx[idx.length - 1]] || 1;
   const L = 40 * dp, T = 8 * dp, B = 18 * dp, W = w - L - 6 * dp, H = h - T - B;
@@ -262,22 +268,25 @@ const now = () => Sim.now();
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const plugin = name => NATIVE && ((window.Capacitor.registerPlugin && window.Capacitor.registerPlugin(name)) || (window.Capacitor.Plugins || {})[name]);
 const BG = plugin('BackgroundGeolocation');
-let watchId = null, bgId = null;
+let watchId = null, bgId = null, srcGen = 0;
 function startSource() {
   stopSource();
   $('simBanner').hidden = !S.sim;
   if (S.sim) { lastFix = null; Sim.mult = +$('simSpeed').value; Sim.start(); setBadge('good', 'GPS simulado'); return; }
   if (BG) {
     setBadge('fair', 'Buscando GPS…');
-    Promise.resolve(BG.addWatcher({ backgroundTitle: 'Rutrex está grabando tu ruta', backgroundMessage: 'Toca para volver a la app.',
-      requestPermissions: true, stale: false, distanceFilter: 0 }, (loc, err) => {
+    // Grabando: servicio en primer plano y un aviso cada 5 m (detenido en un semáforo no despierta al procesador).
+    const rec = ride && ride.state === 'rec', gen = srcGen;
+    Promise.resolve(BG.addWatcher(Object.assign({ requestPermissions: true, stale: false, distanceFilter: rec ? 5 : 0 },
+      rec ? { backgroundTitle: 'Rutrex está grabando tu ruta', backgroundMessage: 'Toca para volver a la app.' } : {}), (loc, err) => {
+      if (gen !== srcGen) return;
       if (err) {
         setBadge('bad', 'Sin permiso');
         if (err.code === 'NOT_AUTHORIZED' && confirm('Rutrex necesita tu ubicación para registrar rutas. ¿Abrir los ajustes?')) BG.openSettings();
         return;
       }
       onPosition({ coords: { latitude: loc.latitude, longitude: loc.longitude, altitude: loc.altitude, accuracy: loc.accuracy, speed: loc.speed }, timestamp: loc.time });
-    })).then(id => (bgId = id));
+    })).then(id => { if (gen === srcGen) bgId = id; else BG.removeWatcher({ id }); });   // si ya se reemplazó, no dejar dos GPS activos
     return;
   }
   if (!('geolocation' in navigator)) { setBadge('bad', 'Sin GPS'); hint('Este navegador no tiene geolocalización. Activa el modo simulación en Ajustes para probar.'); return; }
@@ -288,6 +297,7 @@ function startSource() {
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
 }
 function stopSource() {
+  srcGen++;
   if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
   if (bgId != null) BG.removeWatcher({ id: bgId }); bgId = null;
   Sim.stop();
@@ -311,63 +321,121 @@ function hint(txt, offerSim) {
 // ---------- grabación ----------
 let ride = null;          // {id, name, start, state:'rec'|'paused', activeMs, resumeAt, tr}
 let lastFix = null, follow = true, liveMap, lastSave = 0;
+// ¿Se está viendo la pantalla de grabación? Si no, no se toca mapa, gráfico ni números (ahorra batería).
+const uiActive = () => document.visibilityState === 'visible' && !Eco.on && !$('view-record').hidden;
 
 function onPosition(pos) {
-  const c = pos.coords;
+  const c = pos.coords, before = lastFix;
   lastFix = { lat: c.latitude, lon: c.longitude, ele: c.altitude, acc: c.accuracy, t: S.sim ? pos.timestamp : Date.now(), speed: c.speed };
-  if (!S.sim) setBadge(c.accuracy <= 10 ? 'good' : c.accuracy <= S.acc ? 'fair' : 'bad', `GPS ±${Math.round(c.accuracy)} m`);
-  liveMap.me(c.latitude, c.longitude, follow && (ride || !onPosition.centered));
-  if (!onPosition.centered) { liveMap.center(c.latitude, c.longitude); onPosition.centered = true; }
-  if (!ride || ride.state !== 'rec') { if (c.altitude != null) $('mEle').textContent = nf(c.altitude); return; }
+  const ui = uiActive();
+  if (!S.sim && ui) setBadge(c.accuracy <= 10 ? 'good' : c.accuracy <= S.acc ? 'fair' : 'bad', `GPS ±${Math.round(c.accuracy)} m`);
+  if (ui) liveMap.me(c.latitude, c.longitude, follow && (ride || !onPosition.centered));
+  if (ui && !onPosition.centered) { liveMap.center(c.latitude, c.longitude); onPosition.centered = true; }
+  if (!ride || ride.state !== 'rec') { if (ui && c.altitude != null) setText('mEle', nf(c.altitude)); return; }
   const ok = ride.tr.feed(lastFix, S.weight, S.acc);
   if (ok) {
-    liveMap.route(ride.tr.points);
-    if (now() - lastSave > 15000) { lastSave = now(); persistCurrent(); }
+    if (ui) liveMap.route(ride.tr.points);
+    if (Math.abs(now() - lastSave) > 30000) { lastSave = now(); persistCurrent(); }
+  }
+  // El ahorro de energía de Android puede apagar el GPS junto con la pantalla: avisar si quedó un hueco
+  if (NATIVE && !S.sim && before && before.t >= ride.resumeAt && lastFix.t - before.t > 60000 && haversine(before, lastFix) > 300) {
+    const txt = `Faltan ${Math.round((lastFix.t - before.t) / 60000)} min de GPS. Si usas ahorro de energía, no apagues la pantalla: usa la pantalla de ahorro.`;
+    hint(txt); toast(txt, 9000);
   }
 }
 
+// La ruta en curso se guarda por bloques de 500 puntos: cada vez se reescribe solo el último, no la ruta entera.
+const CHUNK = 500, chunkKey = k => 'cur:' + String(k).padStart(6, '0'), chunkRange = () => IDBKeyRange.bound('cur:', 'cur:\uffff');
+let savedN = 0;            // puntos ya guardados en bloques
+const clearCurrent = () => { savedN = 0; return DB.tx('kv', 'readwrite', s => { s.delete(chunkRange()); s.delete('current'); }); };
 function persistCurrent() {
-  if (!ride) return DB.del('current');
-  const { tr, ...rest } = ride;
-  return DB.set('current', Object.assign({}, rest, { tr: Object.assign({}, tr) }));
+  if (!ride) return clearCurrent();
+  const { tr, ...rest } = ride, { points, ...t } = tr, n = points.length, id = ride.id;
+  return DB.tx('kv', 'readwrite', s => {
+    for (let k = Math.floor(savedN / CHUNK); k * CHUNK < n; k++) s.put(points.slice(k * CHUNK, (k + 1) * CHUNK), chunkKey(k));
+    s.put(Object.assign({}, rest, { tr: t, n }), 'current');
+  }).then(() => { if (ride && ride.id === id) savedN = n; });
+}
+async function loadCurrent() {
+  const cur = await DB.get('current');
+  if (cur && cur.tr && !cur.tr.points) cur.tr.points = (await DB.tx('kv', 'readonly', s => s.getAll(chunkRange()))).flat().slice(0, cur.n);
+  return cur;                                                              // las versiones ≤1.0.11 guardaban los puntos dentro de tr
 }
 
 let wakeLock = null;
 async function keepAwake(on) {
   try {
-    if (on && S.wake && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.onrelease = () => (wakeLock = null); }
+    if (on && (S.wake || Eco.on) && 'wakeLock' in navigator && !wakeLock) {
+      const w = await navigator.wakeLock.request('screen');
+      if (wakeLock) await w.release(); else { wakeLock = w; w.onrelease = () => { if (wakeLock === w) wakeLock = null; }; }
+    }
     if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
   } catch (e) { /* sin wake lock */ }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ride && ride.state === 'rec') keepAwake(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { Eco.touch(); if (ride && ride.state === 'rec') keepAwake(true); refreshLive(); }
+  else if (ride) persistCurrent();
+});
+
+// ---------- pantalla de ahorro ----------
+// Fondo negro (en pantallas AMOLED los píxeles negros están apagados) con solo los datos esenciales.
+// Mantiene la pantalla activa para que el ahorro de energía de Android no corte el GPS.
+const Eco = {
+  on: false, last: Date.now(), AFTER: 30000,
+  touch() { this.last = Date.now(); },
+  open() {
+    if (this.on || !ride || ride.state !== 'rec') return;
+    this.on = true; $('eco').hidden = false; document.body.classList.add('eco-on'); keepAwake(true); this.draw();
+  },
+  close() {
+    if (!this.on) return;
+    this.on = false; this.touch(); $('eco').hidden = true; document.body.classList.remove('eco-on');
+    if (!S.wake) keepAwake(false);
+    refreshLive();
+  },
+  tick() {
+    if (this.on) return ride && ride.state === 'rec' ? this.draw() : this.close();
+    if (S.eco && S.wake && ride && ride.state === 'rec' && Date.now() - this.last > this.AFTER) this.open();
+  },
+  draw() {
+    const L = liveNumbers();
+    setText('eSpd', nf(L.spd, 1)); setText('eDist', nf(ride.tr.dist / 1000, 2)); setText('eTime', fmtTime(L.main).replace(/:\d\d$/, ''));
+    const m = Math.floor(Date.now() / 60000);                              // se corre un poco cada minuto para no marcar la pantalla
+    $('ecoBox').style.transform = `translate(${(m * 7) % 25 - 12}px,${(m * 11) % 61 - 30}px)`;
+  },
+};
 
 function startRide() {
   const t = now();
   ride = { id: 'r' + t, name: rideName(t), start: t, state: 'rec', activeMs: 0, resumeAt: t, tr: new Tracker() };
+  savedN = 0; lastSave = t; Eco.touch();
   liveMap.reset(); follow = true;
   if (lastFix && (now() - lastFix.t) < 10000) ride.tr.feed(Object.assign({}, lastFix, { t }), S.weight, S.acc);
   keepAwake(true); persistCurrent(); updateButtons(); hint(NATIVE ? 'Grabando. Puedes bloquear el teléfono.' : 'Grabando. Deja la pantalla encendida y la app abierta.');
+  sourceForRide(); render();
 }
+// en Android, cambia entre GPS de paseo (solo con la app abierta) y GPS de grabación (servicio en primer plano)
+function sourceForRide() { if (BG && !S.sim) startSource(); }
 function pauseRide() {
   ride.activeMs += now() - ride.resumeAt; ride.state = 'paused';
-  keepAwake(false); persistCurrent(); updateButtons(); hint('En pausa.');
+  keepAwake(false); persistCurrent(); updateButtons(); hint('En pausa.'); sourceForRide(); render();
 }
 function resumeRide() {
   ride.resumeAt = now(); ride.state = 'rec'; ride.tr.newSegment();
-  keepAwake(true); persistCurrent(); updateButtons(); hint('Grabando.');
+  keepAwake(true); persistCurrent(); updateButtons(); hint('Grabando.'); Eco.touch(); sourceForRide(); render();
 }
 async function stopRide() {
   if (ride.state === 'rec') pauseRide();
   const tr = ride.tr;
   if (tr.dist < 50) {
     if (!confirm('La ruta tiene menos de 50 m. ¿Descartarla?')) return;
-    ride = null; await DB.del('current'); updateButtons(); resetLive(); hint(''); return;
+    ride = null; await clearCurrent(); updateButtons(); resetLive(); hint(''); return;
   }
   if (!confirm('¿Terminar y guardar la ruta?')) return;
   const end = tr.last ? tr.last.t : now();
   const saved = Object.assign({ id: ride.id, name: ride.name, start: ride.start, end, active: ride.activeMs, elapsed: end - ride.start }, tr.summary(), { points: tr.points });
-  await DB.putRide(saved); await DB.del('current');
-  ride = null; keepAwake(false); updateButtons(); resetLive(); hint('');
+  await DB.putRide(saved);
+  ride = null; await clearCurrent(); keepAwake(false); updateButtons(); resetLive(); hint('');
   toast('Ruta guardada ✔');
   show('detail', saved.id);
   setTimeout(() => openClip(saved), 400);
@@ -378,6 +446,7 @@ function updateButtons() {
   $('btnPause').hidden = st !== 'rec';
   $('btnResume').hidden = st !== 'paused';
   $('btnStop').hidden = st === 'idle';
+  $('btnEco').hidden = st !== 'rec';
 }
 function resetLive() {
   ['mDist', 'mSpd', 'mAvg', 'mMax'].forEach(i => ($(i).textContent = '0,0'));
@@ -386,32 +455,45 @@ function resetLive() {
   liveMap.reset(); drawSeries($('profile'), [], []);
 }
 
-// refresco de pantalla
+// refresco de pantalla: una vez por segundo y solo si se está viendo
+const setText = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
 let lastProfile = 0;
+function liveNumbers() {
+  const tr = ride.tr, t = now(), rec = ride.state === 'rec';
+  const active = ride.activeMs + (rec ? t - ride.resumeAt : 0);
+  const stale = !lastFix || t - lastFix.t > 8000;
+  return { t, spd: rec && !stale ? tr.spd : 0, main: S.autoPause ? tr.moving : active };
+}
+function tick() {
+  if (document.visibilityState !== 'visible') return;
+  Eco.tick(); render();
+}
+function refreshLive() {                                                   // ponerse al día al volver a la pantalla
+  if (!liveMap || !uiActive()) return;
+  if (lastFix) liveMap.me(lastFix.lat, lastFix.lon, follow && !!ride);
+  if (ride) liveMap.route(ride.tr.points);
+  lastProfile = 0; render();
+}
 function render() {
-  if (ride) {
-    const tr = ride.tr, t = now();
-    const active = ride.activeMs + (ride.state === 'rec' ? t - ride.resumeAt : 0);
-    const stale = !lastFix || t - lastFix.t > 6000;
-    const spd = ride.state === 'rec' && !stale ? tr.spd : 0;
-    const main = S.autoPause ? tr.moving : active;
-    $('mTime').textContent = fmtTime(main);
-    $('mElapsed').textContent = fmtTime(t - ride.start);
-    $('mDist').textContent = nf(tr.dist / 1000, 2);
-    $('mSpd').textContent = nf(spd, 1);
-    $('mAvg').textContent = nf(main > 0 ? tr.dist / (main / 3600000) / 1000 : 0, 1);
-    $('mMax').textContent = nf(tr.maxSpd, 1);
-    if (tr.eleS != null) $('mEle').textContent = nf(tr.eleS);
-    $('mGrade').textContent = nf(spd > 3 ? tr.grade : 0);
-    $('mGain').textContent = nf(tr.gain); $('mLoss').textContent = nf(tr.loss);
-    $('mKcal').textContent = nf(tr.kcal);
+  if (ride && uiActive()) {
+    const tr = ride.tr, { t, spd, main } = liveNumbers();
+    setText('mTime', fmtTime(main));
+    setText('mElapsed', fmtTime(t - ride.start));
+    setText('mDist', nf(tr.dist / 1000, 2));
+    setText('mSpd', nf(spd, 1));
+    setText('mAvg', nf(main > 0 ? tr.dist / (main / 3600000) / 1000 : 0, 1));
+    setText('mMax', nf(tr.maxSpd, 1));
+    if (tr.eleS != null) setText('mEle', nf(tr.eleS));
+    setText('mGrade', nf(spd > 3 ? tr.grade : 0));
+    setText('mGain', nf(tr.gain)); setText('mLoss', nf(tr.loss));
+    setText('mKcal', nf(tr.kcal));
     $('autoPause').hidden = !(S.autoPause && ride.state === 'rec' && spd < 3 && tr.points.length > 1);
-    if (performance.now() - lastProfile > 2000) {
+    if (!lastProfile || performance.now() - lastProfile > 10000) {
       lastProfile = performance.now();
-      drawSeries($('profile'), tr.points.map(p => p.d), tr.points.map(p => p.ele));
+      const st = Math.ceil(tr.points.length / 400) || 1, pp = tr.points.filter((p, i) => i % st === 0 || i === tr.points.length - 1);
+      drawSeries($('profile'), pp.map(p => p.d), pp.map(p => p.ele));
     }
   }
-  requestAnimationFrame(render);
 }
 
 // ---------- historial ----------
@@ -660,7 +742,7 @@ function show(view, arg) {
   if (view === 'history') renderHistory();
   if (view === 'detail') renderDetail(arg);
   if (view === 'stats') renderStats();
-  if (view === 'record') setTimeout(() => liveMap.resize(), 50);
+  if (view === 'record') setTimeout(() => { liveMap.resize(); refreshLive(); }, 50);
 }
 
 // ---------- arranque ----------
@@ -670,6 +752,8 @@ async function init() {
   $('btnStart').onclick = startRide; $('btnPause').onclick = pauseRide; $('btnResume').onclick = resumeRide; $('btnStop').onclick = stopRide;
   $('btnCenter').onclick = () => { follow = true; if (lastFix) liveMap.center(lastFix.lat, lastFix.lon); };
   $('map').addEventListener('pointerdown', () => { if (ride) follow = false; });
+  $('btnEco').onclick = () => Eco.open(); $('eco').onclick = () => Eco.close();
+  ['pointerdown', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, () => Eco.touch(), { passive: true, capture: true }));
   $('btnBack').onclick = () => show('history');
   $('btnGpx').onclick = exportGpx;
   $('btnClip').onclick = () => openClip(current);
@@ -681,11 +765,13 @@ async function init() {
   $('simSpeed').onchange = e => (Sim.mult = +e.target.value);
 
   // ajustes
-  $('sWeight').value = S.weight; $('sAutoPause').checked = S.autoPause; $('sWake').checked = S.wake; $('sSim').checked = S.sim; $('sAcc').value = S.acc;
+  $('sWeight').value = S.weight; $('sAutoPause').checked = S.autoPause; $('sWake').checked = S.wake; $('sEco').checked = S.eco; $('sSim').checked = S.sim; $('sAcc').value = S.acc;
   $('sWeight').onchange = e => { S.weight = Math.min(200, Math.max(30, +e.target.value || DEF.weight)); saveSettings(); };
   $('sAcc').onchange = e => { S.acc = Math.min(100, Math.max(15, +e.target.value || DEF.acc)); e.target.value = S.acc; saveSettings(); };
   $('sAutoPause').onchange = e => { S.autoPause = e.target.checked; saveSettings(); };
-  $('sWake').onchange = e => { S.wake = e.target.checked; saveSettings(); };
+  $('sWake').onchange = e => { S.wake = e.target.checked; saveSettings(); keepAwake(!!(S.wake && ride && ride.state === 'rec')); };
+  $('sEco').onchange = e => { S.eco = e.target.checked; saveSettings(); };
+  if (BG) { $('batCard').hidden = false; $('btnBattery').onclick = () => BG.openSettings(); }
   $('sSim').onchange = e => {
     if (ride) { e.target.checked = S.sim; return toast('Termina la ruta actual antes de cambiar de modo.'); }
     S.sim = e.target.checked; saveSettings(); startSource();
@@ -693,7 +779,7 @@ async function init() {
 
   // recuperar una ruta que quedó a medias (cierre de la app, batería, etc.)
   try {
-    const cur = await DB.get('current');
+    const cur = await loadCurrent();
     if (cur && cur.tr && cur.tr.points && cur.tr.points.length) {
       ride = Object.assign(cur, { tr: Tracker.from(cur.tr) });
       if (ride.state === 'rec') { ride.activeMs += Math.max(0, (cur.tr.points[cur.tr.points.length - 1].t) - ride.resumeAt); ride.state = 'paused'; }
@@ -702,13 +788,14 @@ async function init() {
     }
   } catch (e) { console.warn(e); }
 
-  updateButtons(); startSource(); requestAnimationFrame(render);
-  drawSeries($('profile'), [], []);
+  updateButtons(); startSource(); drawSeries($('profile'), [], []);
+  setInterval(tick, 1000); render();
   // botón Atrás de Android: navega dentro de la app y nunca la cierra (para no cortar la grabación)
   const AppP = plugin('App');
   if (AppP) AppP.addListener('backButton', () => {
     const v = [...document.querySelectorAll('.view')].find(x => !x.hidden).id.replace('view-', '');
     if (!$('clipModal') || $('clipModal').hidden) {} else return closeClip();
+    if (Eco.on) return Eco.close();
     if (v === 'detail') show('history'); else if (v !== 'record') show('record'); else AppP.minimizeApp();
   });
   $('btnUpdate').onclick = installUpdate; $('btnUpdLater').onclick = () => ($('updBanner').hidden = true);

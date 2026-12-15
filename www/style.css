@@ -12,7 +12,7 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 main{max-width:640px;margin:0 auto;padding:0 12px}
 
 .top{position:sticky;top:0;z-index:1000;display:flex;align-items:center;justify-content:space-between;
-  padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:rgba(15,18,22,.92);backdrop-filter:blur(8px);
+  padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--bg);
   border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:20px;letter-spacing:.3px}
 .brand img{width:28px;height:28px}
@@ -85,7 +85,7 @@ h2{margin:0}
 .form label small{color:var(--mute)}
 .form label.row{flex-direction:row;justify-content:space-between;align-items:center}
 .form input[type=number]{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px;font-size:16px}
-.form input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
+.form input[type=checkbox]{flex:none;width:24px;height:24px;accent-color:var(--accent)}
 
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:1000;display:flex;background:rgba(15,18,22,.96);
   border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
@@ -95,7 +95,7 @@ h2{margin:0}
 .tabs button.on{color:var(--accent)}
 
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel2);color:var(--text);
-  padding:10px 16px;border-radius:99px;z-index:2000;box-shadow:0 4px 16px #000a;font-size:14px;max-width:90vw}
+  padding:10px 16px;border-radius:22px;z-index:4000;box-shadow:0 4px 16px #000a;font-size:14px;max-width:90vw}
 
 .me-dot{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 0 0 6px rgba(255,106,26,.25)}
 .leaflet-tile-pane{filter:invert(.9) hue-rotate(180deg) brightness(.95) contrast(.9) saturate(.6)}
@@ -148,3 +148,14 @@ h2{margin:0}
 .clip-actions .btn{padding:13px 8px;font-size:15px}
 .clip-actions .btn:disabled{opacity:.45}
 .controls{flex-wrap:wrap}
+
+/* Pantalla de ahorro: negro puro y colores tenues */
+.eco{position:fixed;inset:0;z-index:2500;background:#000;color:#8a8a8a;display:flex;align-items:center;justify-content:center;text-align:center}
+.eco b{display:block;font-size:110px;line-height:1;color:#c2500f;font-variant-numeric:tabular-nums}
+.eco div div{font-size:26px;margin-top:22px}
+.eco i{font-style:normal;font-variant-numeric:tabular-nums}
+.eco small{display:block;margin-top:34px;font-size:13px;color:#4d4d4d}
+body.eco-on{background:#000}
+body.eco-on>.top,body.eco-on>.upd,body.eco-on>main,body.eco-on>.tabs{visibility:hidden}
+.eco-btn{width:100%;margin-top:8px;padding:13px 10px;font-size:15px}
+.form small{color:var(--mute);line-height:1.4}

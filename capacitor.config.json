@@ -4,8 +4,9 @@
   "webDir": "www",
   "android": {
     "allowMixedContent": false,
+    "useLegacyBridge": true,
     "webContentsDebuggingEnabled": true
   },
   "backgroundColor": "#0f1216",
-  "loggingBehavior": "production"
+  "loggingBehavior": "debug"
 }
