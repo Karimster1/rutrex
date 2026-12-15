@@ -1,7 +1,7 @@
 /* Rutrex — clip animado de la ruta (video vertical 9:16 para redes sociales) */
 'use strict';
 
-const CLIP = { W: 720, H: 1280, DRAW: 5000, HOLD: 1500, FPS: 30 };
+const CLIP = { W: 720, H: 1280, DRAW: 8000, HOLD: 2000, FPS: 30 };   // 10 s en total
 let clipState = null;   // {ride, canvas, blob, mime, raf, recording}
 
 function clipUI() {
@@ -50,14 +50,17 @@ async function prepareClip(r) {
   const la0 = Math.min(...lats), la1 = Math.max(...lats), lo0 = Math.min(...lons), lo1 = Math.max(...lons);
   let z = 17;
   while (z > 3 && (mercX(lo1, z) - mercX(lo0, z) > box.w || mercY(la0, z) - mercY(la1, z) > box.h)) z--;
-  const cx = (mercX(lo0, z) + mercX(lo1, z)) / 2, cy = (mercY(la0, z) + mercY(la1, z)) / 2;
+  // zoom fraccionario: la ruta llena el recuadro (hasta 2× el tamaño de la tesela)
+  const sc = Math.min(2, box.w / Math.max(1, mercX(lo1, z) - mercX(lo0, z)), box.h / Math.max(1, mercY(la0, z) - mercY(la1, z)));
+  const T = 256 * sc;
+  const cx = (mercX(lo0, z) + mercX(lo1, z)) / 2 * sc, cy = (mercY(la0, z) + mercY(la1, z)) / 2 * sc;
   const ox = cx - (box.x + box.w / 2), oy = cy - (box.y + box.h / 2);
-  const proj = pts.map(p => ({ x: mercX(p.lon, z) - ox, y: mercY(p.lat, z) - oy, d: p.d, g: p.g, ele: p.ele, s: p.s }));
+  const proj = pts.map(p => ({ x: mercX(p.lon, z) * sc - ox, y: mercY(p.lat, z) * sc - oy, d: p.d, g: p.g, ele: p.ele, s: p.s }));
   // teselas que cubren todo el lienzo
-  const tiles = [], tx0 = Math.floor(ox / 256), tx1 = Math.floor((ox + W) / 256), ty0 = Math.floor(oy / 256), ty1 = Math.floor((oy + H) / 256);
+  const tiles = [], tx0 = Math.floor(ox / T), tx1 = Math.floor((ox + W) / T), ty0 = Math.floor(oy / T), ty1 = Math.floor((oy + H) / T);
   for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
     if (ty < 0 || ty >= 2 ** z) continue;
-    tiles.push(loadTile(z, tx, ty).then(img => ({ img, x: tx * 256 - ox, y: ty * 256 - oy })));
+    tiles.push(loadTile(z, tx, ty).then(img => ({ img, x: tx * T - ox, y: ty * T - oy })));
   }
   const loaded = (await Promise.all(tiles)).filter(t => t.img);
   // fondo del mapa ya oscurecido, dibujado una sola vez
@@ -65,8 +68,8 @@ async function prepareClip(r) {
   const b = bg.getContext('2d');
   b.fillStyle = '#141a20'; b.fillRect(0, 0, W, H);
   if (loaded.length) {
-    b.filter = 'invert(0.92) hue-rotate(180deg) brightness(0.8) contrast(0.9) saturate(0.5)';
-    loaded.forEach(t => b.drawImage(t.img, t.x, t.y, 256, 256));
+    b.filter = 'invert(0.92) hue-rotate(180deg) brightness(0.62) contrast(0.95) saturate(0.4)';
+    loaded.forEach(t => b.drawImage(t.img, t.x, t.y, T + 0.5, T + 0.5));
     b.filter = 'none';
   } else {
     b.strokeStyle = '#1f2830'; b.lineWidth = 1;
@@ -83,36 +86,157 @@ async function prepareClip(r) {
   const k = g > 0 ? r.gain / g : 0;
   const logo = new Image(); logo.src = 'icon.svg';
   await new Promise(res => { logo.onload = logo.onerror = res; setTimeout(res, 1500); });
-  return { proj, bg, cum: cum.map(v => v * k), logo, mapOk: loaded.length > 0 };
+  const step = Math.max(1, r.dist / 700), path = [];
+  proj.forEach((p, j) => { const q = path[path.length - 1]; if (!q || p.g !== q.g || p.d - q.d >= step || j === proj.length - 1) path.push(p); });
+  return { proj, path, bg, cum: cum.map(v => v * k), logo, mapOk: loaded.length > 0 };
+}
+
+// ---------- efectos: estela eléctrica + ruta carbonizada ----------
+const hash = n => { const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const mix = (a, b, t) => a + (b - a) * t;
+const rgb = (c1, c2, t) => `rgb(${Math.round(mix(c1[0], c2[0], t))},${Math.round(mix(c1[1], c2[1], t))},${Math.round(mix(c1[2], c2[2], t))})`;
+const clipD = (t, total) => easeInOut(clamp01(t / CLIP.DRAW)) * total;
+function pointAt(path, D) {
+  let lo = 0, hi = path.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (path[m].d < D) lo = m; else hi = m; }
+  const a = path[lo], b = path[hi], f = b.d > a.d ? clamp01((D - a.d) / (b.d - a.d)) : 0;
+  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, i: hi, dx: b.x - a.x, dy: b.y - a.y };
+}
+function drawRouteFx(g, P, total, tMs) {
+  const pts = P.path, n = pts.length, D = clipD(tMs, total), done = tMs >= CLIP.DRAW, since = tMs - CLIP.DRAW;
+  const L = Math.max(total * 0.1, 100);                         // largo de la estela (m)
+  const burnEnd = done ? total : Math.max(0, D - L * 0.35);      // lo que ya quedó quemado
+  const cool = total * 0.3;                                     // distancia en que la brasa se enfría
+  g.lineJoin = g.lineCap = 'round';
+  // 0) ruta por recorrer: apenas insinuada
+  g.beginPath(); for (let j = 0; j < n; j++) { const p = pts[j]; (j && p.g === pts[j - 1].g) ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); }
+  g.setLineDash([2, 10]); g.strokeStyle = 'rgba(200,225,255,.22)'; g.lineWidth = 3; g.stroke(); g.setLineDash([]);
+  // 1) ruta carbonizada: carbón, grietas y brasas que se enfrían
+  const seg = (from, to, fn) => { for (let j = 1; j < n; j++) { const a = pts[j - 1], b = pts[j]; if (b.g !== a.g || b.d > to || b.d < from) continue; fn(a, b, j); } };
+  const strokeAll = (to, style, w, blur, col) => {
+    g.beginPath(); seg(0, to, (a, b) => { g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); });
+    g.strokeStyle = style; g.lineWidth = w; g.shadowBlur = blur || 0; g.shadowColor = col || 'transparent'; g.stroke(); g.shadowBlur = 0;
+  };
+  if (burnEnd > 0) {
+    strokeAll(burnEnd, 'rgba(8,5,4,.95)', 22);                 // carbón
+    strokeAll(burnEnd, '#2a1810', 13);                            // costra
+    // brasas: por tramos según "calor" (recién quemado = naranjo brillante, viejo = rojo oscuro)
+    const buckets = 7;
+    for (let k = 0; k < buckets; k++) {
+      const h0 = k / buckets, h1 = (k + 1) / buckets, heatMid = (h0 + h1) / 2;
+      g.beginPath(); let any = false;
+      seg(0, burnEnd, (a, b) => {
+        const heat = done ? clamp01(0.35 - since / 6000 + 0.25 * (b.d / total)) : clamp01(1 - (burnEnd - b.d) / cool);
+        if (heat >= h0 && (heat < h1 || (k === buckets - 1 && heat >= h1))) { g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); any = true; }
+      });
+      if (!any) continue;
+      const flick = 0.85 + 0.15 * Math.sin(tMs / 70 + k * 1.7);
+      g.strokeStyle = heatMid > 0.5 ? rgb([255, 90, 20], [255, 214, 120], (heatMid - 0.5) * 2) : rgb([70, 18, 8], [255, 90, 20], heatMid * 2);
+      g.globalAlpha = (0.45 + 0.55 * heatMid) * flick;
+      g.lineWidth = 2.5 + 7 * heatMid; g.shadowColor = heatMid > 0.6 ? '#ff9a2a' : '#ff4a10'; g.shadowBlur = 6 + 30 * heatMid; g.stroke();
+      g.shadowBlur = 0; g.globalAlpha = 1;
+    }
+    // grietas incandescentes y chispas de brasa sobre el carbón
+    seg(0, burnEnd, (a, b, j) => {
+      const heat = done ? 0.3 : clamp01(1 - (burnEnd - b.d) / cool);
+      if (hash(j) < 0.6) {
+        const fl = 0.5 + 0.5 * Math.sin(tMs / (60 + 90 * hash(j + 3)) + j);
+        const side = (hash(j + 7) - 0.5) * 9, len = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+        g.fillStyle = `rgba(255,${Math.round(120 + 100 * heat)},40,${(0.25 + 0.75 * heat) * fl})`;
+        g.beginPath(); g.arc(a.x + nx * side, a.y + ny * side, 1.2 + 2.6 * hash(j + 11) * (0.4 + heat), 0, 7); g.fill();
+      }
+      if (hash(j + 19) < 0.18) { g.fillStyle = 'rgba(160,150,140,.35)'; g.fillRect(b.x + (hash(j + 5) - .5) * 12, b.y + (hash(j + 9) - .5) * 12, 1.5, 1.5); }   // ceniza
+    });
+    // humo tenue sobre lo recién quemado
+    if (!done) for (let k = 0; k < 6; k++) {
+      const age = ((tMs / 900 + hash(k)) % 1), p = pointAt(pts, Math.max(0, burnEnd - L * (0.4 + 1.6 * hash(k + 40))));
+      g.fillStyle = `rgba(120,110,105,${0.10 * (1 - age)})`;
+      g.beginPath(); g.arc(p.x + (hash(k + 1) - .5) * 20, p.y - age * 40, 8 + age * 22, 0, 7); g.fill();
+    }
+  }
+  // 2) estela eléctrica azul (se desvanece al llegar)
+  const fade = done ? clamp01(1 - since / 450) : 1;
+  if (fade > 0 && D > 0) {
+    const tail = Math.max(0, D - L), samples = 26, tp = [];
+    for (let k = 0; k <= samples; k++) tp.push(pointAt(pts, tail + (D - tail) * k / samples));
+    // núcleo: tramos cada vez más anchos y brillantes hacia la cabeza
+    for (let k = 1; k < tp.length; k++) {
+      const u = k / samples, a = tp[k - 1], b = tp[k];
+      g.globalAlpha = fade * u;
+      g.strokeStyle = '#1d7dff'; g.lineWidth = 6 + 16 * u; g.shadowColor = '#2fa8ff'; g.shadowBlur = 30 * u;
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+      g.shadowBlur = 0; g.strokeStyle = u > 0.6 ? '#ffffff' : '#9fe3ff'; g.lineWidth = 2 + 4 * u;
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+    }
+    g.globalAlpha = 1;
+    // rayos zigzagueantes alrededor de la estela (cambian ~20 veces por segundo)
+    const tick = Math.floor(tMs / 50);
+    for (let bolt = 0; bolt < 4; bolt++) {
+      g.beginPath();
+      tp.forEach((p, k) => {
+        if (k % 2) return;
+        const u = k / samples, len = Math.hypot(p.dx, p.dy) || 1, nx = -p.dy / len, ny = p.dx / len;
+        const off = (hash(tick * 31 + bolt * 7 + k) - 0.5) * (10 + 26 * u);
+        k ? g.lineTo(p.x + nx * off, p.y + ny * off) : g.moveTo(p.x + nx * off, p.y + ny * off);
+      });
+      g.strokeStyle = bolt % 2 ? '#d8f6ff' : '#63c7ff'; g.lineWidth = bolt % 2 ? 1.6 : 2.4;
+      g.globalAlpha = fade * (0.55 + 0.45 * hash(tick + bolt)); g.shadowColor = '#4cc3ff'; g.shadowBlur = 14; g.stroke();
+    }
+    // ramas de rayo que saltan desde la cabeza
+    const head = tp[tp.length - 1];
+    for (let br = 0; br < 3; br++) {
+      if (hash(tick * 5 + br) < 0.35) continue;
+      let x = head.x, y = head.y, ang = hash(tick * 13 + br) * Math.PI * 2;
+      g.beginPath(); g.moveTo(x, y);
+      for (let s2 = 0; s2 < 4; s2++) { ang += (hash(tick * 17 + br * 5 + s2) - 0.5) * 1.6; const l = 10 + 14 * hash(tick + s2 + br); x += Math.cos(ang) * l; y += Math.sin(ang) * l; g.lineTo(x, y); }
+      g.strokeStyle = '#e6faff'; g.lineWidth = 1.5; g.globalAlpha = fade * 0.9; g.stroke();
+    }
+    g.shadowBlur = 0; g.globalAlpha = 1;
+    // chispas: nacen en la posición de la cabeza en cuadros anteriores y salen disparadas
+    const dt = 1000 / CLIP.FPS;
+    for (let jf = 0; jf < 16; jf++) {
+      const tb = tMs - jf * dt; if (tb < 0 || tb > CLIP.DRAW) continue;
+      const o = pointAt(pts, clipD(tb, total)), fr = Math.floor(tb / dt), age = jf * dt / 1000;
+      for (let m = 0; m < 6; m++) {
+        const sd = fr * 11 + m, ang = hash(sd) * Math.PI * 2, sp = 70 + 220 * hash(sd + 1);
+        const vx = Math.cos(ang) * sp, vy = Math.sin(ang) * sp, x = o.x + vx * age, y = o.y + vy * age + 60 * age * age;
+        const life = 1 - age / (0.25 + 0.3 * hash(sd + 2)); if (life <= 0) continue;
+        g.strokeStyle = hash(sd + 3) < 0.5 ? '#ffffff' : '#7fd8ff'; g.globalAlpha = life * fade; g.lineWidth = 1.2 + 1.4 * hash(sd + 4);
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx * 0.035, y - vy * 0.035); g.stroke();
+      }
+    }
+    g.globalAlpha = 1;
+    // cabeza: orbe de energía
+    if (!done) {
+      const pulse = 0.8 + 0.2 * Math.sin(tMs / 45);
+      const rg = g.createRadialGradient(head.x, head.y, 0, head.x, head.y, 34 * pulse);
+      rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.25, 'rgba(160,230,255,.95)'); rg.addColorStop(0.6, 'rgba(40,140,255,.35)'); rg.addColorStop(1, 'rgba(40,140,255,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(head.x, head.y, 34 * pulse, 0, 7); g.fill();
+    }
+  }
+  // 3) explosión de chispas al llegar a la meta + marcadores
+  const last = pts[n - 1];
+  if (done && since < 900) {
+    for (let m = 0; m < 46; m++) {
+      const ang = hash(m + 500) * Math.PI * 2, sp = 90 + 320 * hash(m + 600), a = since / 1000, life = 1 - since / (500 + 400 * hash(m + 700));
+      if (life <= 0) continue;
+      const x = last.x + Math.cos(ang) * sp * a, y = last.y + Math.sin(ang) * sp * a + 80 * a * a;
+      g.strokeStyle = m % 3 ? '#9fe3ff' : '#ffd27a'; g.globalAlpha = life; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.cos(ang) * sp * 0.04, y - Math.sin(ang) * sp * 0.04); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+  const ring = (x, y, c) => { g.beginPath(); g.arc(x, y, 9, 0, 7); g.fillStyle = '#0d0f12'; g.fill(); g.lineWidth = 4; g.strokeStyle = c; g.stroke(); };
+  ring(pts[0].x, pts[0].y, '#22c55e');
+  if (done) ring(last.x, last.y, '#ff5a14');
 }
 
 function drawClipFrame(g, r, P, prog, hold, tMs = performance.now()) {
   const { W, H } = CLIP, pts = P.proj, total = r.dist, D = prog * total;
   g.drawImage(P.bg, 0, 0);
-  // punto de la cabeza (interpolado por distancia)
   let i = 1; while (i < pts.length - 1 && pts[i].d < D) i++;
-  const a = pts[i - 1], b = pts[Math.min(i, pts.length - 1)], f = b.d > a.d ? Math.min(1, Math.max(0, (D - a.d) / (b.d - a.d))) : 1;
-  const head = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
-  const path = (upto, extra) => {
-    g.beginPath();
-    for (let j = 0; j < upto; j++) { const p = pts[j]; (j && p.g === pts[j - 1].g) ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); }
-    if (extra) g.lineTo(extra.x, extra.y);
-  };
-  g.lineJoin = g.lineCap = 'round';
-  // ruta completa tenue
-  path(pts.length); g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 7; g.stroke();
-  // ruta recorrida con brillo
-  path(i, head);
-  g.shadowColor = '#ff6a1a'; g.shadowBlur = 22; g.strokeStyle = '#ff6a1a'; g.lineWidth = 10; g.stroke();
-  g.shadowBlur = 0; g.strokeStyle = '#ffb27a'; g.lineWidth = 3; g.stroke();
-  // inicio, fin y cabeza
-  const dot = (x, y, r1, c) => { g.beginPath(); g.arc(x, y, r1 + 4, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(x, y, r1, 0, 7); g.fillStyle = c; g.fill(); };
-  dot(pts[0].x, pts[0].y, 9, '#22c55e');
-  if (prog >= 1) dot(pts[pts.length - 1].x, pts[pts.length - 1].y, 9, '#ef4444');
-  else {
-    g.beginPath(); g.arc(head.x, head.y, 22 + 6 * Math.sin(tMs / 120), 0, 7); g.fillStyle = 'rgba(255,106,26,.25)'; g.fill();
-    dot(head.x, head.y, 10, '#ff6a1a');
-  }
+  drawRouteFx(g, P, total, tMs);
   // cabecera
   if (P.logo.complete && P.logo.naturalWidth) g.drawImage(P.logo, 48, 52, 64, 64);
   g.fillStyle = '#eef2f6'; g.font = '800 40px system-ui, sans-serif'; g.fillText('Rutrex', 128, 98);
@@ -249,7 +373,7 @@ function playClip(record) {
   const t0 = performance.now();
   const frame = now => {
     const t = now - t0, prog = easeInOut(Math.min(1, t / CLIP.DRAW)), hold = t >= CLIP.DRAW;
-    drawClipFrame(g, st.ride, st.P, prog, hold);
+    drawClipFrame(g, st.ride, st.P, prog, hold, t);
     if (t < CLIP.DRAW + CLIP.HOLD) st.raf = requestAnimationFrame(frame);
     else if (rec && rec.state === 'recording') rec.stop();
   };
