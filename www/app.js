@@ -370,6 +370,7 @@ async function stopRide() {
   ride = null; keepAwake(false); updateButtons(); resetLive(); hint('');
   toast('Ruta guardada ✔');
   show('detail', saved.id);
+  setTimeout(() => openClip(saved), 400);
 }
 function updateButtons() {
   const st = ride ? ride.state : 'idle';
@@ -671,6 +672,7 @@ async function init() {
   $('map').addEventListener('pointerdown', () => { if (ride) follow = false; });
   $('btnBack').onclick = () => show('history');
   $('btnGpx').onclick = exportGpx;
+  $('btnClip').onclick = () => openClip(current);
   $('btnDelete').onclick = async () => { if (confirm(`¿Eliminar "${current.name}"? No se puede deshacer.`)) { await DB.delRide(current.id); toast('Ruta eliminada'); show('history'); } };
   $('btnRename').onclick = async () => { const n = prompt('Nombre de la ruta', current.name); if (n && n.trim()) { current.name = n.trim(); await DB.putRide(current); $('dTitle').textContent = current.name; } };
   $('btnImport').onclick = () => $('fileGpx').click();
@@ -706,6 +708,7 @@ async function init() {
   const AppP = plugin('App');
   if (AppP) AppP.addListener('backButton', () => {
     const v = [...document.querySelectorAll('.view')].find(x => !x.hidden).id.replace('view-', '');
+    if (!$('clipModal') || $('clipModal').hidden) {} else return closeClip();
     if (v === 'detail') show('history'); else if (v !== 'record') show('record'); else AppP.minimizeApp();
   });
   $('btnUpdate').onclick = installUpdate; $('btnUpdLater').onclick = () => ($('updBanner').hidden = true);

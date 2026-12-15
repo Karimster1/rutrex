@@ -138,3 +138,13 @@ h2{margin:0}
 .upd-txt span{color:var(--mute);font-size:12px}
 .upd .btn{flex:none;padding:10px 14px;font-size:15px}
 .upd-x{background:none;border:none;color:var(--mute);font-size:18px;cursor:pointer}
+
+/* Clip animado */
+.clip-modal{position:fixed;inset:0;z-index:3000;background:rgba(5,7,9,.92);display:flex;align-items:center;justify-content:center;padding:12px}
+.clip-box{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;max-width:420px}
+#clipCanvas{height:min(62vh,640px);aspect-ratio:9/16;border-radius:16px;box-shadow:0 8px 30px #000a;background:#0f1216}
+.clip-status{color:var(--mute);font-size:13px;min-height:18px}
+.clip-actions{display:flex;gap:8px;width:100%}
+.clip-actions .btn{padding:13px 8px;font-size:15px}
+.clip-actions .btn:disabled{opacity:.45}
+.controls{flex-wrap:wrap}

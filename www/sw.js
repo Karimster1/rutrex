@@ -1,6 +1,6 @@
 // Service worker: deja la app funcionando sin conexión (los mapas necesitan internet).
-const CACHE = 'rutrex-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest',
+const CACHE = 'rutrex-v2';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'clip.js', 'icon.svg', 'manifest.webmanifest',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
 
 self.addEventListener('install', e => {
