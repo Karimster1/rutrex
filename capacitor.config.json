@@ -2,6 +2,10 @@
   "appId": "cl.rutrex.app",
   "appName": "Rutrex",
   "webDir": "www",
-  "android": { "allowMixedContent": false },
-  "backgroundColor": "#0f1216"
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": true
+  },
+  "backgroundColor": "#0f1216",
+  "loggingBehavior": "production"
 }

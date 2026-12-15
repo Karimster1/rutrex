@@ -1,5 +1,7 @@
 /* Rutrex — registro de rutas en bici (PWA). Todo se guarda en el dispositivo (IndexedDB). */
 'use strict';
+window.addEventListener('error', e => { const t = document.getElementById('toast'); if (t) { t.textContent = 'Error: ' + e.message; t.hidden = false; } console.error('RUTREX', e.message, e.filename, e.lineno); });
+window.addEventListener('unhandledrejection', e => console.error('RUTREX promesa', e.reason && (e.reason.message || e.reason)));
 
 // ---------- utilidades ----------
 const $ = id => document.getElementById(id);
