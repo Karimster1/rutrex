@@ -365,7 +365,7 @@ async function loadCurrent() {
 let wakeLock = null;
 async function keepAwake(on) {
   try {
-    if (on && (S.wake || Eco.on) && 'wakeLock' in navigator && !wakeLock) {
+    if (on && (S.wake || S.eco || Eco.on) && 'wakeLock' in navigator && !wakeLock) {
       const w = await navigator.wakeLock.request('screen');
       if (wakeLock) await w.release(); else { wakeLock = w; w.onrelease = () => { if (wakeLock === w) wakeLock = null; }; }
     }
@@ -376,6 +376,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { Eco.touch(); if (ride && ride.state === 'rec') keepAwake(true); refreshLive(); }
   else if (ride) persistCurrent();
 });
+
+const syncAwake = () => keepAwake(!!((S.wake || S.eco) && ride && ride.state === 'rec'));
 
 // ---------- pantalla de ahorro ----------
 // Fondo negro (en pantallas AMOLED los píxeles negros están apagados) con solo los datos esenciales.
@@ -390,12 +392,12 @@ const Eco = {
   close() {
     if (!this.on) return;
     this.on = false; this.touch(); $('eco').hidden = true; document.body.classList.remove('eco-on');
-    if (!S.wake) keepAwake(false);
+    if (!S.wake && !S.eco) keepAwake(false);
     refreshLive();
   },
   tick() {
     if (this.on) return ride && ride.state === 'rec' ? this.draw() : this.close();
-    if (S.eco && S.wake && ride && ride.state === 'rec' && Date.now() - this.last > this.AFTER) this.open();
+    if (S.eco && ride && ride.state === 'rec' && Date.now() - this.last > this.AFTER) this.open();
   },
   draw() {
     const L = liveNumbers();
@@ -769,8 +771,8 @@ async function init() {
   $('sWeight').onchange = e => { S.weight = Math.min(200, Math.max(30, +e.target.value || DEF.weight)); saveSettings(); };
   $('sAcc').onchange = e => { S.acc = Math.min(100, Math.max(15, +e.target.value || DEF.acc)); e.target.value = S.acc; saveSettings(); };
   $('sAutoPause').onchange = e => { S.autoPause = e.target.checked; saveSettings(); };
-  $('sWake').onchange = e => { S.wake = e.target.checked; saveSettings(); keepAwake(!!(S.wake && ride && ride.state === 'rec')); };
-  $('sEco').onchange = e => { S.eco = e.target.checked; saveSettings(); };
+  $('sWake').onchange = e => { S.wake = e.target.checked; saveSettings(); syncAwake(); };
+  $('sEco').onchange = e => { S.eco = e.target.checked; saveSettings(); syncAwake(); };
   if (BG) { $('batCard').hidden = false; $('btnBattery').onclick = () => BG.openSettings(); }
   $('sSim').onchange = e => {
     if (ride) { e.target.checked = S.sim; return toast('Termina la ruta actual antes de cambiar de modo.'); }

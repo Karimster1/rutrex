@@ -269,9 +269,6 @@ function drawClipFrame(g, r, P, prog, hold, tMs = performance.now()) {
     g.fillStyle = '#8e9aa8'; g.font = '20px system-ui, sans-serif';
     g.fillText(`${nf(e1)} m`, x0, y0 - 10); g.fillText(`▲ ${nf(r.gain)} m · ▼ ${nf(r.loss)} m`, x1 - 230, y0 - 10);
   }
-  g.fillStyle = '#5d6875'; g.font = '22px system-ui, sans-serif';
-  const foot = 'Registrado con Rutrex · sin anuncios';
-  g.fillText(foot, W / 2 - g.measureText(foot).width / 2, H - 56);
   if (!P.mapOk) { g.fillStyle = '#5d6875'; g.font = '18px system-ui'; g.fillText('(mapa no disponible sin conexión)', 48, 960); }
 }
 function clipFit(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 3 && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }

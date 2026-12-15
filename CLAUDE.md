@@ -25,7 +25,7 @@ Público: el autor y sus amigos/ciclistas. Estilo: oscuro, acento naranjo #ff6a1
 
 ## Batería (prioridad del autor: rutas largas con ahorro de energía)
 - Samsung/Android con ahorro de energía apaga el GPS al apagarse la pantalla (`gps_mode=1` en `adb shell dumpsys power`); ninguna app puede evitarlo.
-  Por eso existe `Eco` (pantalla negra con wake lock, automática tras 30 s sin tocar: ajuste `S.eco`). Sin ahorro de energía, lo que menos gasta es bloquear el teléfono.
+  Por eso existe `Eco` (pantalla negra con wake lock, automática tras 30 s sin tocar: ajuste `S.eco`, que por sí solo mantiene la pantalla activa aunque `S.wake` esté apagado). Sin ahorro de energía, lo que menos gasta es bloquear el teléfono.
 - Nada de `requestAnimationFrame` permanente: `tick()` corre 1 vez/s y solo dibuja si `uiActive()`. Con la pantalla oculta solo se registra el punto; `refreshLive()` pone al día al volver.
 - El costo por punto no debe crecer con el largo de la ruta: `makeMap().route` agrega tramos de 300 y `persistCurrent` guarda bloques de 500 (`cur:NNNNNN`) cada 30 s. Leer siempre con `loadCurrent()`.
 - GPS: `distanceFilter` 5 m y servicio en primer plano solo al grabar (`sourceForRide`).
@@ -46,6 +46,7 @@ Sin bundler: `plugin(name)` usa `Capacitor.registerPlugin(name)` primero (las ve
   - `install -r` no siempre mata el proceso viejo: hacer `adb shell am force-stop cl.rutrex.app` y relanzar con `monkey -p cl.rutrex.app 1`.
   - Controlar la WebView: `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>` + un cliente CDP mínimo en Python (Runtime.evaluate).
     En Git Bash usar `MSYS_NO_PATHCONV=1` para rutas `/sdcard/...` y `PYTHONIOENCODING=utf-8` al imprimir.
+  - Con la app en segundo plano y sin grabar, la WebView se congela y CDP no responde: limpiar con la app abierta y verificar el resultado.
   - Después de probar, borrar rutas y videos de prueba del teléfono y dejar `S.sim = false`.
 
 ## Pendiente / ideas
