@@ -18,6 +18,12 @@
   <div id="gpsBadge" class="gps off" title="Estado del GPS"><i></i><span>GPS apagado</span></div>
 </header>
 
+<div id="updBanner" class="upd" hidden>
+  <div class="upd-txt"></div>
+  <button id="btnUpdate" class="btn go">Actualizar</button>
+  <button id="btnUpdLater" class="upd-x" aria-label="Más tarde">✕</button>
+</div>
+
 <main>
   <!-- ====== GRABAR ====== -->
   <section id="view-record" class="view">
@@ -152,6 +158,10 @@
       <button class="btn ghost" id="btnImport">⤒ Importar GPX</button>
       <input type="file" id="fileGpx" accept=".gpx,application/gpx+xml" hidden>
       <button class="btn stop" id="btnWipe">Borrar todo el historial</button>
+    </div>
+    <div class="card form" id="updCard" hidden>
+      <div class="card-title" id="appVersion">Versión instalada</div>
+      <button class="btn ghost" id="btnCheckUpd">⟳ Buscar actualizaciones</button>
     </div>
     <p class="hint">Rutrex guarda todo en este dispositivo. Sin cuentas, sin anuncios, sin suscripciones.</p>
   </section>

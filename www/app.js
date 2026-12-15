@@ -623,6 +623,31 @@ function initStats() {
   $('stNext').onclick = () => { if (ST.off < 0) { ST.off++; renderStats(); } };
 }
 
+// ---------- actualizaciones (app Android) ----------
+const REPO = 'Karimster1/rutrex';
+async function checkUpdate(manual) {
+  const AppP = plugin('App'); if (!AppP) return;
+  if (!manual && Date.now() - (+localStorage.getItem('rutrex_updchk') || 0) < 3 * 3600e3) return;
+  try {
+    const info = await AppP.getInfo();
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const rel = await r.json(), latest = +(rel.tag_name.split('.').pop());
+    localStorage.setItem('rutrex_updchk', Date.now());
+    $('appVersion').textContent = `Versión instalada: ${info.version}`;
+    if (latest > +info.build) {
+      const b = $('updBanner');
+      b.querySelector('.upd-txt').innerHTML = `<b>Nueva versión ${rel.tag_name.slice(1)}</b><span></span>`;
+      b.querySelector('.upd-txt span').textContent = (rel.body || '').split('\n')[0].replace(/[*_#]/g, '');
+      b.hidden = false;
+    } else if (manual) toast('Tienes la última versión ✔');
+  } catch (e) { if (manual) toast('No se pudo revisar (¿sin internet?)'); }
+}
+function installUpdate() {
+  toast('Descargando… al terminar, toca la notificación para instalar.', 5000);
+  location.href = `https://github.com/${REPO}/releases/latest/download/Rutrex.apk`;
+}
+
 // ---------- navegación ----------
 function show(view, arg) {
   document.querySelectorAll('.view').forEach(v => (v.hidden = v.id !== 'view-' + view));
@@ -680,6 +705,9 @@ async function init() {
     const v = [...document.querySelectorAll('.view')].find(x => !x.hidden).id.replace('view-', '');
     if (v === 'detail') show('history'); else if (v !== 'record') show('record'); else AppP.minimizeApp();
   });
+  $('btnUpdate').onclick = installUpdate; $('btnUpdLater').onclick = () => ($('updBanner').hidden = true);
+  $('btnCheckUpd').onclick = () => checkUpdate(true);
+  if (NATIVE) { $('updCard').hidden = false; setTimeout(checkUpdate, 3000); }
   if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 init();
