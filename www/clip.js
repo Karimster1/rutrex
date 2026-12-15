@@ -13,7 +13,7 @@ function clipUI() {
       <div id="clipStatus" class="clip-status"></div>
       <div class="clip-actions">
         <button id="clipSave" class="btn go" disabled>⤓ Guardar video</button>
-        <button id="clipShare" class="btn ghost" disabled>↗ Compartir</button>
+        <button id="clipShare" class="btn ghost" disabled>Compartir</button>
       </div>
       <div class="clip-actions">
         <button id="clipReplay" class="btn ghost">↻ Repetir</button>
@@ -86,7 +86,7 @@ async function prepareClip(r) {
   return { proj, bg, cum: cum.map(v => v * k), logo, mapOk: loaded.length > 0 };
 }
 
-function drawClipFrame(g, r, P, prog, hold) {
+function drawClipFrame(g, r, P, prog, hold, tMs = performance.now()) {
   const { W, H } = CLIP, pts = P.proj, total = r.dist, D = prog * total;
   g.drawImage(P.bg, 0, 0);
   // punto de la cabeza (interpolado por distancia)
@@ -110,7 +110,7 @@ function drawClipFrame(g, r, P, prog, hold) {
   dot(pts[0].x, pts[0].y, 9, '#22c55e');
   if (prog >= 1) dot(pts[pts.length - 1].x, pts[pts.length - 1].y, 9, '#ef4444');
   else {
-    g.beginPath(); g.arc(head.x, head.y, 22 + 6 * Math.sin(performance.now() / 120), 0, 7); g.fillStyle = 'rgba(255,106,26,.25)'; g.fill();
+    g.beginPath(); g.arc(head.x, head.y, 22 + 6 * Math.sin(tMs / 120), 0, 7); g.fillStyle = 'rgba(255,106,26,.25)'; g.fill();
     dot(head.x, head.y, 10, '#ff6a1a');
   }
   // cabecera
@@ -143,7 +143,7 @@ function drawClipFrame(g, r, P, prog, hold) {
     const grd = g.createLinearGradient(0, y0, 0, y1); grd.addColorStop(0, 'rgba(255,106,26,.85)'); grd.addColorStop(1, 'rgba(255,106,26,.15)');
     area(D, grd);
     g.fillStyle = '#8e9aa8'; g.font = '20px system-ui, sans-serif';
-    g.fillText(`${nf(e1)} m`, x0, y0 - 10); g.fillText(`↗ ${nf(r.gain)} m · ↘ ${nf(r.loss)} m`, x1 - 230, y0 - 10);
+    g.fillText(`${nf(e1)} m`, x0, y0 - 10); g.fillText(`▲ ${nf(r.gain)} m · ▼ ${nf(r.loss)} m`, x1 - 230, y0 - 10);
   }
   g.fillStyle = '#5d6875'; g.font = '22px system-ui, sans-serif';
   const foot = 'Registrado con Rutrex · sin anuncios';
@@ -152,6 +152,47 @@ function drawClipFrame(g, r, P, prog, hold) {
 }
 function clipFit(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 3 && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }
 const easeInOut = t => -(Math.cos(Math.PI * t) - 1) / 2;
+
+const MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js';
+function loadMuxer() {
+  if (window.Mp4Muxer) return Promise.resolve(true);
+  return new Promise(res => { const sc = document.createElement('script'); sc.src = MUXER_URL; sc.onload = () => res(!!window.Mp4Muxer); sc.onerror = () => res(false); document.head.appendChild(sc); });
+}
+async function pickAvc() {
+  if (!window.VideoEncoder) return null;
+  for (const codec of ['avc1.42001f', 'avc1.4d001f', 'avc1.640028', 'avc1.42002a']) {
+    const cfg = { codec, width: CLIP.W, height: CLIP.H, bitrate: 6e6, framerate: CLIP.FPS };
+    try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg; } catch (e) { /* siguiente */ }
+  }
+  return null;
+}
+// Genera el video cuadro a cuadro (no depende de la velocidad del teléfono) en un lienzo aparte.
+async function encodeMp4(r, P, onProgress) {
+  const cfg = await pickAvc(); if (!cfg || !(await loadMuxer())) return null;
+  const { Muxer, ArrayBufferTarget } = window.Mp4Muxer;
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: CLIP.W, height: CLIP.H }, fastStart: 'in-memory' });
+  let fail = null;
+  const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => (fail = e) });
+  enc.configure(cfg);
+  const c = document.createElement('canvas'); c.width = CLIP.W; c.height = CLIP.H;
+  const g = c.getContext('2d');
+  const total = Math.round((CLIP.DRAW + CLIP.HOLD) / 1000 * CLIP.FPS), us = 1e6 / CLIP.FPS;
+  for (let f = 0; f < total; f++) {
+    if (fail) throw fail;
+    if (!clipState) { enc.close(); return null; }      // se cerró el clip
+    const t = f * 1000 / CLIP.FPS;
+    drawClipFrame(g, r, P, easeInOut(Math.min(1, t / CLIP.DRAW)), t >= CLIP.DRAW, t);
+    const frame = new VideoFrame(c, { timestamp: Math.round(f * us), duration: Math.round(us) });
+    enc.encode(frame, { keyFrame: f % CLIP.FPS === 0 });
+    frame.close();
+    if (enc.encodeQueueSize > 4) await new Promise(res => setTimeout(res, 5));
+    if (f % 10 === 0) { onProgress(f / total); await new Promise(res => setTimeout(res, 0)); }
+  }
+  await enc.flush(); enc.close();
+  if (fail) throw fail;
+  muxer.finalize();
+  return new Blob([muxer.target.buffer], { type: 'video/mp4' });
+}
 
 function pickMime() {
   if (!window.MediaRecorder) return null;
@@ -170,7 +211,19 @@ async function openClip(r) {
   clipState = { ride: r, canvas, blob: null, mime: pickMime() };
   clipState.P = await prepareClip(r);
   if (!clipState) return;   // se cerró mientras cargaba
-  playClip(true);
+  const st = clipState;
+  playClip(false);
+  let blob = null;
+  try { blob = await encodeMp4(r, st.P, p => { if (clipState === st) $('clipStatus').textContent = `Creando video… ${Math.round(p * 100)} %`; }); }
+  catch (e) { console.warn('WebCodecs falló, uso MediaRecorder', e); }
+  if (clipState !== st) return;
+  if (blob) clipReady(blob);
+  else { $('clipStatus').textContent = 'Grabando el clip…'; setTimeout(() => clipState === st && playClip(true), 50); }
+}
+function clipReady(blob) {
+  clipState.blob = blob;
+  $('clipSave').disabled = $('clipShare').disabled = false;
+  $('clipStatus').textContent = `Video listo · ${nf(blob.size / 1048576, 1)} MB`;
 }
 
 function playClip(record) {
@@ -185,10 +238,8 @@ function playClip(record) {
       rec.ondataavailable = e => e.data.size && chunks.push(e.data);
       rec.onstop = () => {
         stream.getTracks().forEach(t => t.stop());
-        if (!clipState) return;
-        clipState.blob = new Blob(chunks, { type: st.mime.split(';')[0] });
-        $('clipSave').disabled = $('clipShare').disabled = false;
-        $('clipStatus').textContent = `Video listo · ${nf(clipState.blob.size / 1048576, 1)} MB`;
+        if (clipState !== st) return;
+        clipReady(new Blob(chunks, { type: st.mime.split(';')[0] }));
       };
       rec.start(250);
       $('clipStatus').textContent = 'Grabando el clip…';
@@ -215,7 +266,8 @@ const blobToB64 = blob => new Promise((res, rej) => { const fr = new FileReader(
 async function saveClip(share) {
   const st = clipState; if (!st || !st.blob) return;
   const ext = st.blob.type.includes('mp4') ? 'mp4' : 'webm';
-  const name = `Rutrex_${new Date(st.ride.start).toISOString().slice(0, 10)}_${nf(st.ride.dist / 1000, 1).replace(',', '-')}km.${ext}`;
+  const dt = new Date(st.ride.start), ymd = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  const name = `Rutrex_${ymd}_${nf(st.ride.dist / 1000, 1).replace(',', '-')}km.${ext}`;
   const FS = plugin('Filesystem');
   try {
     if (FS) {

@@ -266,7 +266,7 @@ let watchId = null, bgId = null;
 function startSource() {
   stopSource();
   $('simBanner').hidden = !S.sim;
-  if (S.sim) { Sim.mult = +$('simSpeed').value; Sim.start(); setBadge('good', 'GPS simulado'); return; }
+  if (S.sim) { lastFix = null; Sim.mult = +$('simSpeed').value; Sim.start(); setBadge('good', 'GPS simulado'); return; }
   if (BG) {
     setBadge('fair', 'Buscando GPS…');
     Promise.resolve(BG.addWatcher({ backgroundTitle: 'Rutrex está grabando tu ruta', backgroundMessage: 'Toca para volver a la app.',
@@ -425,7 +425,7 @@ async function renderHistory() {
   rides.forEach(r => {
     const el = document.createElement('div'); el.className = 'ride';
     el.innerHTML = `<canvas></canvas><div class="info"><div class="name"></div><div class="when">${fmtDate(r.start)}</div>
-      <div class="nums"><span><b>${nf(r.dist / 1000, 2)}</b> km</span><span>${fmtTime(r.moving)}</span><span>↗ ${nf(r.gain)} m</span></div></div>`;
+      <div class="nums"><span><b>${nf(r.dist / 1000, 2)}</b> km</span><span>${fmtTime(r.moving)}</span><span>▲ ${nf(r.gain)} m</span></div></div>`;
     el.querySelector('.name').textContent = r.name;
     el.onclick = () => show('detail', r.id);
     list.appendChild(el); drawThumb(el.querySelector('canvas'), r.points);
@@ -454,7 +454,7 @@ async function renderDetail(id) {
   const lastKm = km - r.splits.length;
   if (lastKm > 0.05) { const p = r.splits[r.splits.length - 1] || { moving: 0, gain: 0 }, dt = r.moving - p.moving; rows.push({ km: nf(km, 2), dt, kmh: dt > 0 ? lastKm * 3600000 / dt : 0, gain: r.gain - p.gain }); }
   const fast = Math.max(1, ...rows.map(x => x.kmh));
-  $('dSplits').innerHTML = rows.length ? '<tr><th>Km</th><th>Tiempo</th><th>km/h</th><th style="width:35%"></th><th>↗ m</th></tr>' + rows.map(x =>
+  $('dSplits').innerHTML = rows.length ? '<tr><th>Km</th><th>Tiempo</th><th>km/h</th><th style="width:35%"></th><th>▲ m</th></tr>' + rows.map(x =>
     `<tr><td>${x.km}</td><td>${fmtTime(x.dt).replace(/^0:/, '')}</td><td>${nf(x.kmh, 1)}</td><td><div class="bar" style="width:${x.kmh / fast * 100}%"></div></td><td>${nf(x.gain)}</td></tr>`).join('')
     : '<tr><td class="hint">Ruta de menos de 1 km.</td></tr>';
 }
@@ -597,7 +597,7 @@ async function renderStats() {
     const el = document.createElement('div'); el.className = 'trip';
     const avg = r.moving > 0 ? r.dist / 1000 / (r.moving / 3600000) : 0;
     el.innerHTML = `<div class="day"><b>${d.getDate()}</b><span>${d.toLocaleDateString('es-CL', { weekday: 'short' }).replace('.', '')}</span></div>
-      <div style="min-width:0"><div class="nm"></div><div class="mt">${d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })} · ${fmtTime(r.moving)} · ${nf(avg, 1)} km/h · ↗ ${nf(r.gain)} m</div></div>
+      <div style="min-width:0"><div class="nm"></div><div class="mt">${d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })} · ${fmtTime(r.moving)} · ${nf(avg, 1)} km/h · ▲ ${nf(r.gain)} m</div></div>
       <div class="km">${nf(r.dist / 1000, 1)}<small> km</small></div>`;
     el.querySelector('.nm').textContent = r.name; el.onclick = () => show('detail', r.id);
     list.appendChild(el);
