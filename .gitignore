@@ -4,3 +4,4 @@ keystore/
 *.apk
 *.jks
 .claude/settings.local.json
+apk/

@@ -21,6 +21,9 @@ Abre http://localhost:8765 y activa **Ajustes → Modo simulación** para recorr
 - `www/index.html`, `www/style.css`, `www/app.js`: la app
 - `www/manifest.webmanifest`, `www/sw.js`: instalable (PWA) y funciona sin conexión
 
-## Próximos pasos
-1. **GitHub Pages**: subir el repo y publicar `www/`. Desde el celular se abre la URL y se usa "Agregar a pantalla de inicio".
-2. **APK Android con GitHub Actions**: empaquetar `www/` con Capacitor y agregar un plugin de geolocalización en segundo plano. La versión web deja de recibir GPS cuando se apaga la pantalla. Una app nativa puede seguir grabando con la pantalla bloqueada.
+## App Android
+Cada `git push` a `main` compila la APK en GitHub Actions ([workflow](.github/workflows/android.yml)) y la publica en **Releases**.
+- Para instalarla con el celular conectado por USB:
+  `gh release download -R Karimster1/rutrex --pattern Rutrex.apk -D apk --clobber; adb install -r apk/Rutrex.apk`
+- La APK se firma con `keystore/rutrex.jks`, que no se sube a git y queda guardada como secreto en GitHub. **Respáldala**: sin esa llave no se puede actualizar la app sin desinstalarla, y al desinstalarla se borran las rutas.
+- En Samsung, configura la batería de Rutrex como «Sin restricciones» para que Android no corte la grabación.
