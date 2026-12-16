@@ -37,6 +37,8 @@ Público: el autor y sus amigos/ciclistas. Estilo: oscuro, acento naranjo #ff6a1
   Por eso existe `Eco` (pantalla negra con wake lock, automática tras 30 s sin tocar: ajuste `S.eco`, que por sí solo mantiene la pantalla activa aunque `S.wake` esté apagado). Sin ahorro de energía, lo que menos gasta es bloquear el teléfono.
 - Nada de `requestAnimationFrame` permanente: `tick()` corre 1 vez/s y solo dibuja si `uiActive()`. Con la pantalla oculta solo se registra el punto; `refreshLive()` pone al día al volver.
 - El costo por punto no debe crecer con el largo de la ruta: `makeMap().route` agrega tramos de 300 y `persistCurrent` guarda bloques de 500 (`cur:NNNNNN`) cada 30 s. Leer siempre con `loadCurrent()`.
+- **IndexedDB se congela cerca de 1 min después de bloquear el teléfono** (medido en el A50); Filesystem sí escribe. Por eso la ruta en curso va también a `RideLog` (`ruta-en-curso.jsonl` en DATA, una línea por guardado con solo los puntos nuevos)
+  y `persistCurrent` nunca encola más de un guardado. `loadCurrent` elige el respaldo más completo. Cualquier cosa que deba guardarse bloqueado tiene que pasar por Filesystem.
 - GPS: `distanceFilter` 5 m y servicio en primer plano solo al grabar (`sourceForRide`).
 - Los avisos (`.toast`, z-index 4000) deben quedar sobre la ventana del clip (3000).
 

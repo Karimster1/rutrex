@@ -348,19 +348,60 @@ function onPosition(pos) {
 // La ruta en curso se guarda por bloques de 500 puntos: cada vez se reescribe solo el último, no la ruta entera.
 const CHUNK = 500, chunkKey = k => 'cur:' + String(k).padStart(6, '0'), chunkRange = () => IDBKeyRange.bound('cur:', 'cur:\uffff');
 let savedN = 0;            // puntos ya guardados en bloques
-const clearCurrent = () => { savedN = 0; return DB.tx('kv', 'readwrite', s => { s.delete(chunkRange()); s.delete('current'); }); };
+const clearCurrent = () => { savedN = 0; RideLog.clear(); return DB.tx('kv', 'readwrite', s => { s.delete(chunkRange()); s.delete('current'); }); };
 function persistCurrent() {
   if (!ride) return clearCurrent();
+  RideLog.append();
+  // Con la pantalla apagada Android congela IndexedDB: no encolar guardados, hacer uno solo al volver
+  if (persistCurrent.busy) { persistCurrent.again = true; return; }
+  persistCurrent.busy = true;
   const { tr, ...rest } = ride, { points, ...t } = tr, n = points.length, id = ride.id;
   return DB.tx('kv', 'readwrite', s => {
     for (let k = Math.floor(savedN / CHUNK); k * CHUNK < n; k++) s.put(points.slice(k * CHUNK, (k + 1) * CHUNK), chunkKey(k));
     s.put(Object.assign({}, rest, { tr: t, n }), 'current');
-  }).then(() => { if (ride && ride.id === id) savedN = n; });
+  }).then(() => { if (ride && ride.id === id) savedN = n; }, e => console.warn('respaldo', e)).then(() => {
+    persistCurrent.busy = false;
+    if (persistCurrent.again) { persistCurrent.again = false; if (ride) return persistCurrent(); }
+  });
 }
+// Bitácora de la ruta en curso en un archivo del teléfono: a diferencia de IndexedDB, se escribe también con el teléfono bloqueado.
+// Cada línea es {ride, tr, from, p}: el estado al momento y solo los puntos nuevos desde la línea anterior.
+const RideLog = {
+  file: { path: 'ruta-en-curso.jsonl', directory: 'DATA' }, id: null, n: 0, busy: false, q: Promise.resolve(),
+  get fs() { return plugin('Filesystem'); },
+  append() {
+    if (!this.fs || !ride || this.busy) return;
+    const { tr, ...rest } = ride, { points, ...t } = tr, id = ride.id, first = this.id !== id, from = first ? 0 : this.n;
+    const data = JSON.stringify({ ride: rest, tr: t, from, p: points.slice(from) }) + '\n';
+    this.id = id; this.n = points.length; this.busy = true;
+    this.q = this.q.then(() => this.fs[first ? 'writeFile' : 'appendFile']({ ...this.file, data, encoding: 'utf8' }))
+      .catch(e => { console.warn('bitácora', e); if (this.id === id) this.id = null; })          // la próxima vez se reescribe entera
+      .then(() => { this.busy = false; });
+  },
+  clear() { this.id = null; if (this.fs) this.q = this.q.then(() => this.fs.deleteFile(this.file)).catch(() => {}); return this.q; },
+  async read() {
+    if (!this.fs) return null;
+    try { return this.parse((await this.fs.readFile({ ...this.file, encoding: 'utf8' })).data); } catch (e) { return null; }
+  },
+  parse(txt) {
+    let last = null, pts = [];
+    for (const l of txt.split('\n')) {
+      let r; try { r = JSON.parse(l); } catch (e) { continue; }                                    // línea cortada por el cierre
+      if (r.from > pts.length) break;
+      pts.length = r.from; for (const p of r.p) pts.push(p);
+      last = r;
+    }
+    return last && Object.assign({}, last.ride, { tr: Object.assign({}, last.tr, { points: pts }) });
+  },
+};
 async function loadCurrent() {
   const cur = await DB.get('current');
   if (cur && cur.tr && !cur.tr.points) cur.tr.points = (await DB.tx('kv', 'readonly', s => s.getAll(chunkRange()))).flat().slice(0, cur.n);
-  return cur;                                                              // las versiones ≤1.0.11 guardaban los puntos dentro de tr
+  // (las versiones ≤1.0.11 guardaban los puntos dentro de tr)
+  const log = await RideLog.read(), size = c => c && c.tr && c.tr.points ? c.tr.points.length : 0;
+  const best = log && (!cur || (log.id === cur.id ? size(log) > size(cur) : log.start > cur.start)) ? log : cur;
+  if (best && await DB.getRide(best.id)) { await clearCurrent(); return null; }                     // ya se había guardado
+  return best;
 }
 
 let wakeLock = null;
@@ -375,7 +416,7 @@ async function keepAwake(on) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { Eco.touch(); if (ride && ride.state === 'rec') keepAwake(true); refreshLive(); }
-  else if (ride) persistCurrent();
+  if (ride) persistCurrent();
 });
 
 const syncAwake = () => keepAwake(!!((S.wake || S.eco) && ride && ride.state === 'rec'));
