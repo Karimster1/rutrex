@@ -1,6 +1,6 @@
 {
-  "name": "Rutrex · Rutas en bici",
-  "short_name": "Rutrex",
+  "name": "Pdal · Rutas en bici",
+  "short_name": "Pdal",
   "description": "Registra tus rutas en bici: tiempo, distancia, velocidad y altura. Sin anuncios.",
   "lang": "es-CL",
   "start_url": "./",

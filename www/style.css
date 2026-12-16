@@ -54,7 +54,7 @@ main{max-width:640px;margin:0 auto;padding:0 12px}
 .controls{display:flex;gap:8px;margin:14px 0 4px}
 .btn{flex:1;border:none;border-radius:var(--r);padding:16px 10px;font-size:17px;font-weight:700;color:#fff;cursor:pointer}
 .btn:active{transform:scale(.98)}
-.btn.go{background:var(--go)} .btn.warn{background:var(--warn);color:#111} .btn.stop{background:var(--stop)}
+.btn.go{background:var(--go)} .btn.accent{background:var(--accent)} .btn.warn{background:var(--warn);color:#111} .btn.stop{background:var(--stop)}
 .btn.ghost{background:var(--panel2)}
 .hint{color:var(--mute);font-size:13px;text-align:center;margin:8px 0 16px}
 
@@ -84,7 +84,7 @@ h2{margin:0}
 .form label{display:flex;flex-direction:column;gap:6px;font-size:15px}
 .form label small{color:var(--mute)}
 .form label.row{flex-direction:row;justify-content:space-between;align-items:center}
-.form input[type=number]{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px;font-size:16px}
+.form input[type=number],.form input[type=text]{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px;font-size:16px}
 .form input[type=checkbox]{flex:none;width:24px;height:24px;accent-color:var(--accent)}
 
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:1000;display:flex;background:rgba(15,18,22,.96);
@@ -133,6 +133,7 @@ h2{margin:0}
 /* Aviso de actualización */
 .upd{position:sticky;top:58px;z-index:999;display:flex;align-items:center;gap:10px;max-width:640px;margin:8px auto 0;
   padding:10px 12px;background:#123222;border:1px solid var(--go);border-radius:var(--r);width:calc(100% - 24px)}
+.clip-banner{background:#33200f;border-color:var(--accent)}
 .upd-txt{flex:1;min-width:0;font-size:14px}
 .upd-txt b{display:block}
 .upd-txt span{color:var(--mute);font-size:12px}
@@ -143,7 +144,7 @@ h2{margin:0}
 .clip-modal{position:fixed;inset:0;z-index:3000;background:rgba(5,7,9,.92);display:flex;align-items:center;justify-content:center;padding:12px}
 .clip-box{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;max-width:420px}
 #clipCanvas{height:min(62vh,640px);aspect-ratio:9/16;border-radius:16px;box-shadow:0 8px 30px #000a;background:#0f1216}
-.clip-status{color:var(--mute);font-size:13px;min-height:18px}
+.clip-status{color:var(--mute);font-size:13px;min-height:18px;text-align:center}
 .clip-actions{display:flex;gap:8px;width:100%}
 .clip-actions .btn{padding:13px 8px;font-size:15px}
 .clip-actions .btn:disabled{opacity:.45}

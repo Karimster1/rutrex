@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1216">
-<meta name="description" content="Rutrex: registra tus rutas en bici sin anuncios.">
-<title>Rutrex</title>
+<meta name="description" content="Pdal: registra tus rutas en bici sin anuncios.">
+<title>Pdal</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
@@ -14,7 +14,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icon.svg" alt=""><span>Rutrex</span></div>
+  <div class="brand"><img src="icon.svg" alt=""><span>Pdal</span></div>
   <div id="gpsBadge" class="gps off" title="Estado del GPS"><i></i><span>GPS apagado</span></div>
 </header>
 
@@ -22,6 +22,12 @@
   <div class="upd-txt"></div>
   <button id="btnUpdate" class="btn go">Actualizar</button>
   <button id="btnUpdLater" class="upd-x" aria-label="Más tarde">✕</button>
+</div>
+
+<div id="clipBanner" class="upd clip-banner" hidden>
+  <div class="upd-txt"><b>Ya hay internet para tu clip 3D</b><span id="clipBannerTxt"></span></div>
+  <button id="btnClip3d" class="btn accent">Crear</button>
+  <button id="btnClip3dLater" class="upd-x" aria-label="Descartar">✕</button>
 </div>
 
 <main>
@@ -64,9 +70,9 @@
     </div>
 
     <div class="controls">
-      <button id="btnStart" class="btn go">▶ Iniciar ruta</button>
+      <button id="btnStart" class="btn accent">▶ Iniciar ruta</button>
       <button id="btnPause" class="btn warn" hidden>❚❚ Pausar</button>
-      <button id="btnResume" class="btn go" hidden>▶ Reanudar</button>
+      <button id="btnResume" class="btn accent" hidden>▶ Reanudar</button>
       <button id="btnStop" class="btn stop" hidden>■ Terminar</button>
     </div>
     <button id="btnEco" class="btn ghost eco-btn" hidden>☾ Pantalla de ahorro</button>
@@ -139,6 +145,15 @@
   <!-- ====== AJUSTES ====== -->
   <section id="view-settings" class="view" hidden>
     <div class="card form">
+      <div class="card-title">Tu perfil</div>
+      <label>Nombre o nick <small>aparece en el clip de tus rutas</small>
+        <input type="text" id="sNick" maxlength="24" placeholder="Ej.: rayo_ñuñoa" autocomplete="nickname" autocapitalize="off" spellcheck="false">
+      </label>
+      <label>Tu bicicleta <small>marca y modelo; queda guardada en cada ruta nueva</small>
+        <input type="text" id="sBike" maxlength="40" placeholder="Ej.: Trek Marlin 7" autocomplete="off" spellcheck="false">
+      </label>
+    </div>
+    <div class="card form">
       <label>Tu peso (kg) <small>para estimar calorías</small>
         <input type="number" id="sWeight" min="30" max="200" step="1">
       </label>
@@ -160,10 +175,10 @@
     </div>
     <div class="card form" id="batCard" hidden>
       <div class="card-title">Batería en rutas largas</div>
-      <small><b>Sin ahorro de energía:</b> bloquea el teléfono y Rutrex sigue grabando. Es lo que menos gasta.<br><br>
+      <small><b>Sin ahorro de energía:</b> bloquea el teléfono y Pdal sigue grabando. Es lo que menos gasta.<br><br>
         <b>Con ahorro de energía:</b> muchos teléfonos apagan el GPS junto con la pantalla. No lo bloquees: usa la pantalla de ahorro.<br><br>
-        Si la grabación se corta sola, entra a Batería y quita la optimización para Rutrex.</small>
-      <button class="btn ghost" id="btnBattery">Abrir ajustes de Rutrex en Android</button>
+        Si la grabación se corta sola, entra a Batería y quita la optimización para Pdal.</small>
+      <button class="btn ghost" id="btnBattery">Abrir ajustes de Pdal en Android</button>
     </div>
     <div class="card form">
       <div class="card-title">Datos</div>
@@ -175,7 +190,8 @@
       <div class="card-title" id="appVersion">Versión instalada</div>
       <button class="btn ghost" id="btnCheckUpd">⟳ Buscar actualizaciones</button>
     </div>
-    <p class="hint">Rutrex guarda todo en este dispositivo. Sin cuentas, sin anuncios, sin suscripciones.</p>
+    <p class="hint">Pdal guarda todo en este dispositivo. Sin cuentas, sin anuncios, sin suscripciones.</p>
+    <p class="hint">Mapas © colaboradores de OpenStreetMap. Relieve: Terrain Tiles de Mapzen en AWS, con datos de SRTM (USGS), GMTED2010, ETOPO1 (NOAA) y otras fuentes abiertas.</p>
   </section>
 </main>
 
@@ -199,5 +215,6 @@
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="app.js"></script>
 <script src="clip.js"></script>
+<script src="terrain.js"></script>
 </body>
 </html>

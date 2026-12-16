@@ -1,4 +1,4 @@
-/* Rutrex — registro de rutas en bici (PWA). Todo se guarda en el dispositivo (IndexedDB). */
+/* Pdal (antes Rutrex) — registro de rutas en bici (PWA). Todo se guarda en el dispositivo (IndexedDB). */
 'use strict';
 window.addEventListener('error', e => { const t = document.getElementById('toast'); if (t) { t.textContent = 'Error: ' + e.message; t.hidden = false; } console.error('RUTREX', e.message, e.filename, e.lineno); });
 window.addEventListener('unhandledrejection', e => console.error('RUTREX promesa', e.reason && (e.reason.message || e.reason)));
@@ -28,7 +28,8 @@ function rideName(t) {
 }
 
 // ---------- ajustes ----------
-const DEF = { weight: 75, autoPause: true, wake: true, eco: true, sim: false, acc: 30 };
+const DEF = { nick: '', bike: '', weight: 75, autoPause: true, wake: true, eco: true, sim: false, acc: 30, clip3d: true };
+// Las claves internas (rutrex_*, base 'rutrex') se mantienen: cambiarlas borraría las rutas y ajustes guardados.
 const S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('rutrex_settings') || '{}'));
 if (S.acc < 15) S.acc = DEF.acc;
 const saveSettings = () => localStorage.setItem('rutrex_settings', JSON.stringify(S));
@@ -278,11 +279,11 @@ function startSource() {
     // Grabando: servicio en primer plano y un aviso cada 5 m (detenido en un semáforo no despierta al procesador).
     const rec = ride && ride.state === 'rec', gen = srcGen;
     Promise.resolve(BG.addWatcher(Object.assign({ requestPermissions: true, stale: false, distanceFilter: rec ? 5 : 0 },
-      rec ? { backgroundTitle: 'Rutrex está grabando tu ruta', backgroundMessage: 'Toca para volver a la app.' } : {}), (loc, err) => {
+      rec ? { backgroundTitle: 'Pdal está grabando tu ruta', backgroundMessage: 'Toca para volver a la app.' } : {}), (loc, err) => {
       if (gen !== srcGen) return;
       if (err) {
         setBadge('bad', 'Sin permiso');
-        if (err.code === 'NOT_AUTHORIZED' && confirm('Rutrex necesita tu ubicación para registrar rutas. ¿Abrir los ajustes?')) BG.openSettings();
+        if (err.code === 'NOT_AUTHORIZED' && confirm('Pdal necesita tu ubicación para registrar rutas. ¿Abrir los ajustes?')) BG.openSettings();
         return;
       }
       onPosition({ coords: { latitude: loc.latitude, longitude: loc.longitude, altitude: loc.altitude, accuracy: loc.accuracy, speed: loc.speed }, timestamp: loc.time });
@@ -435,7 +436,7 @@ async function stopRide() {
   }
   if (!confirm('¿Terminar y guardar la ruta?')) return;
   const end = tr.last ? tr.last.t : now();
-  const saved = Object.assign({ id: ride.id, name: ride.name, start: ride.start, end, active: ride.activeMs, elapsed: end - ride.start }, tr.summary(), { points: tr.points });
+  const saved = Object.assign({ id: ride.id, name: ride.name, bike: S.bike, start: ride.start, end, active: ride.activeMs, elapsed: end - ride.start }, tr.summary(), { points: tr.points });
   await DB.putRide(saved);
   ride = null; await clearCurrent(); keepAwake(false); updateButtons(); resetLive(); hint('');
   toast('Ruta guardada ✔');
@@ -520,7 +521,7 @@ let detailMap = null, current = null;
 async function renderDetail(id) {
   const r = await DB.getRide(id); if (!r) return show('history');
   current = r;
-  $('dTitle').textContent = r.name; $('dDate').textContent = fmtDate(r.start);
+  $('dTitle').textContent = r.name; $('dDate').textContent = fmtDate(r.start) + (r.bike ? ' · ' + r.bike : '');
   const km = r.dist / 1000, avg = r.moving > 0 ? km / (r.moving / 3600000) : 0;
   const st = [['Distancia', nf(km, 2), 'km', 1], ['Tiempo en mov.', fmtTime(r.moving), '', 1], ['Vel. media', nf(avg, 1), 'km/h'], ['Vel. máxima', nf(r.maxSpd, 1), 'km/h'],
     ['Desnivel +', nf(r.gain), 'm', 0, 'up'], ['Desnivel −', nf(r.loss), 'm', 0, 'down'], ['Altitud máx.', r.eleMax == null ? '–' : nf(r.eleMax), 'm'], ['Altitud mín.', r.eleMin == null ? '–' : nf(r.eleMin), 'm'],
@@ -547,7 +548,7 @@ function toGpx(r) {
   const esc = s => s.replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
   const segs = {}; r.points.forEach(p => (segs[p.g] = segs[p.g] || []).push(p));
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Rutrex" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Pdal" xmlns="http://www.topografix.com/GPX/1/1">
 <metadata><name>${esc(r.name)}</name><time>${new Date(r.start).toISOString()}</time></metadata>
 <trk><name>${esc(r.name)}</name><type>cycling</type>
 ${Object.values(segs).map(s => '<trkseg>\n' + s.map(p => `<trkpt lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">${p.ele != null ? `<ele>${p.ele}</ele>` : ''}<time>${new Date(p.t).toISOString()}</time></trkpt>`).join('\n') + '\n</trkseg>').join('\n')}
@@ -733,7 +734,7 @@ async function checkUpdate(manual) {
 }
 function installUpdate() {
   toast('Descargando… al terminar, toca la notificación para instalar.', 5000);
-  location.href = `https://github.com/${REPO}/releases/latest/download/Rutrex.apk`;
+  location.href = `https://github.com/${REPO}/releases/latest/download/Pdal.apk`;
 }
 
 // ---------- navegación ----------
@@ -767,6 +768,10 @@ async function init() {
   $('simSpeed').onchange = e => (Sim.mult = +e.target.value);
 
   // ajustes
+  [['sNick', 'nick'], ['sBike', 'bike']].forEach(([id, k]) => {
+    $(id).value = S[k];
+    $(id).oninput = e => { S[k] = e.target.value.trim().replace(/\s+/g, ' '); saveSettings(); };
+  });
   $('sWeight').value = S.weight; $('sAutoPause').checked = S.autoPause; $('sWake').checked = S.wake; $('sEco').checked = S.eco; $('sSim').checked = S.sim; $('sAcc').value = S.acc;
   $('sWeight').onchange = e => { S.weight = Math.min(200, Math.max(30, +e.target.value || DEF.weight)); saveSettings(); };
   $('sAcc').onchange = e => { S.acc = Math.min(100, Math.max(15, +e.target.value || DEF.acc)); e.target.value = S.acc; saveSettings(); };
@@ -802,6 +807,7 @@ async function init() {
   });
   $('btnUpdate').onclick = installUpdate; $('btnUpdLater').onclick = () => ($('updBanner').hidden = true);
   $('btnCheckUpd').onclick = () => checkUpdate(true);
+  setTimeout(() => Clip3D.check(), 4000);
   if (NATIVE) { $('updCard').hidden = false; setTimeout(checkUpdate, 3000); }
   if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }

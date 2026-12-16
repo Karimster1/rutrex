@@ -75,6 +75,7 @@ jobs:
           $BT/zipalign -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
           $BT/apksigner sign --ks rutrex.jks --ks-pass env:KEYSTORE_PASS --ks-key-alias rutrex --out Rutrex.apk aligned.apk
           $BT/apksigner verify Rutrex.apk && rm rutrex.jks
+          cp Rutrex.apk Pdal.apk   # Rutrex.apk se sigue publicando: las versiones ≤1.0.13 se actualizan con ese nombre
 
       - uses: actions/upload-artifact@v4
         with:
@@ -86,6 +87,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES="$(git log -1 --pretty=%s)"
-          gh release create "v1.0.${{ github.run_number }}" Rutrex.apk \
-            --title "Rutrex 1.0.${{ github.run_number }}" \
+          gh release create "v1.0.${{ github.run_number }}" Pdal.apk Rutrex.apk \
+            --title "Pdal 1.0.${{ github.run_number }}" \
             --notes "$NOTES" --latest

@@ -1,4 +1,4 @@
-# Rutrex
+# Pdal
 
 App para registrar rutas en bici, sin anuncios, sin cuentas y sin suscripciones. Todo queda guardado en el teléfono.
 
@@ -22,13 +22,13 @@ Abre http://localhost:8765 y activa **Ajustes → Modo simulación** para recorr
 - `www/manifest.webmanifest`, `www/sw.js`: instalable (PWA) y funciona sin conexión
 
 ## Enlaces públicos
-- **Descargar la app Android (siempre la última versión):** https://github.com/Karimster1/rutrex/releases/latest/download/Rutrex.apk
+- **Descargar la app Android (siempre la última versión):** https://github.com/Karimster1/rutrex/releases/latest/download/Pdal.apk
 - **Versión web (sirve también en iPhone):** https://karimster1.github.io/rutrex/
 
 ## App Android
 Cada `git push` a `main` compila la APK en GitHub Actions ([workflow](.github/workflows/android.yml)) y la publica en **Releases**. El mensaje del commit aparece como «novedades» en el aviso de actualización.
 La app revisa GitHub cada 3 horas al abrirse (o con *Ajustes → Buscar actualizaciones*) y muestra un aviso con el botón **Actualizar**.
 - Para instalarla con el celular conectado por USB:
-  `gh release download -R Karimster1/rutrex --pattern Rutrex.apk -D apk --clobber; adb install -r apk/Rutrex.apk`
+  `gh release download -R Karimster1/rutrex --pattern Pdal.apk -D apk --clobber; adb install -r apk/Pdal.apk`
 - La APK se firma con `keystore/rutrex.jks`, que no se sube a git y queda guardada como secreto en GitHub. **Respáldala**: sin esa llave no se puede actualizar la app sin desinstalarla, y al desinstalarla se borran las rutas.
-- En Samsung, configura la batería de Rutrex como «Sin restricciones» para que Android no corte la grabación.
+- En Samsung, configura la batería de Pdal como «Sin restricciones» para que Android no corte la grabación.

@@ -1,6 +1,6 @@
 {
   "appId": "cl.rutrex.app",
-  "appName": "Rutrex",
+  "appName": "Pdal",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,
