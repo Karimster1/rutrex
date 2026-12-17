@@ -770,12 +770,35 @@ async function checkUpdate(manual) {
       b.querySelector('.upd-txt').innerHTML = `<b>Nueva versión ${rel.tag_name.slice(1)}</b><span></span>`;
       b.querySelector('.upd-txt span').textContent = (rel.body || '').split('\n')[0].replace(/[*_#]/g, '');
       b.hidden = false;
-    } else if (manual) toast('Tienes la última versión ✔');
+    } else {
+      const U = updPlugin(); if (U) U.clear().catch(() => {});                 // borra la APK de una actualización ya instalada
+      if (manual) toast('Tienes la última versión ✔');
+    }
   } catch (e) { if (manual) toast('No se pudo revisar (¿sin internet?)'); }
 }
-function installUpdate() {
-  toast('Descargando… al terminar, toca la notificación para instalar.', 5000);
-  location.href = `https://github.com/${REPO}/releases/latest/download/Pdal.apk`;
+// Desde la 1.0.17 la app descarga la APK ella misma y abre el instalador de Android (plugin nativo ApkUpdater, en native/).
+const Upd = { busy: false, ready: false };
+const updPlugin = () => NATIVE && window.Capacitor.isPluginAvailable && window.Capacitor.isPluginAvailable('ApkUpdater') && plugin('ApkUpdater');
+async function installUpdate() {
+  const url = `https://github.com/${REPO}/releases/latest/download/Pdal.apk`, U = updPlugin();
+  if (!U) { toast('Descargando… al terminar, toca la notificación para instalar.', 5000); location.href = url; return; }
+  if (ride) return toast('Termina tu ruta antes de actualizar.', 4000);
+  if (Upd.busy) return;
+  const b = $('updBanner'), btn = $('btnUpdate'), sub = b.querySelector('.upd-txt span');
+  b.hidden = false;
+  if (!Upd.ready) {
+    Upd.busy = true; btn.disabled = true; btn.textContent = '0 %'; b.classList.add('loading'); b.style.setProperty('--p', '0%');
+    if (sub) sub.textContent = 'Descargando la versión nueva…';
+    const h = await U.addListener('progress', e => { if (e.pct >= 0) { btn.textContent = e.pct + ' %'; b.style.setProperty('--p', e.pct + '%'); } });
+    try { await U.download({ url }); Upd.ready = true; }
+    catch (e) { console.warn('actualización', e); toast('No se pudo descargar la actualización. Revisa tu conexión e inténtalo de nuevo.', 5000); }
+    finally { h.remove(); Upd.busy = false; btn.disabled = false; b.classList.remove('loading'); }
+    if (!Upd.ready) { btn.textContent = 'Actualizar'; if (sub) sub.textContent = ''; return; }
+  }
+  btn.textContent = 'Instalar';
+  if (sub) sub.textContent = 'Toca «Instalar» en la ventana de Android. Tus rutas se mantienen.';
+  if (!(await U.canInstall()).value) toast('La primera vez, Android te pedirá permitir que Pdal instale actualizaciones: actívalo y vuelve atrás.', 7000);
+  try { await U.install(); } catch (e) { Upd.ready = false; btn.textContent = 'Actualizar'; toast('No se pudo abrir el instalador. Inténtalo de nuevo.'); }
 }
 
 // ---------- navegación ----------

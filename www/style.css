@@ -138,6 +138,8 @@ h2{margin:0}
 .upd-txt b{display:block}
 .upd-txt span{color:var(--mute);font-size:12px}
 .upd .btn{flex:none;padding:10px 14px;font-size:15px}
+.upd.loading{background-image:linear-gradient(90deg,rgba(255,106,26,.28) var(--p,0%),transparent var(--p,0%))}
+.upd .btn:disabled{opacity:1;font-variant-numeric:tabular-nums}
 .upd-x{background:none;border:none;color:var(--mute);font-size:18px;cursor:pointer}
 
 /* Clip animado */

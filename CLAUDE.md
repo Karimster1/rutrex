@@ -28,6 +28,9 @@ Público: el autor y sus amigos/ciclistas. Estilo: oscuro, acento naranjo #ff6a1
 - `package.json`: Capacitor 6 + plugins app, filesystem, share, `@capacitor-community/background-geolocation` (GPS con pantalla bloqueada).
 - `.github/workflows/android.yml`: en cada push a main crea el proyecto Android (`cap add android`), parcha permisos en el manifest,
   versionCode = run_number, versión `1.0.<run>`, íconos desde icon.svg, firma con secretos `KEYSTORE_B64`/`KEYSTORE_PASS`, publica Release con `Pdal.apk` y `Rutrex.apk`.
+  Actualizar: el plugin nativo propio `ApkUpdater` (`native/`, se copia al proyecto en el workflow junto con `MainActivity` que lo registra) descarga la APK desde los releases del repo,
+  verifica que sea `cl.rutrex.app` y más nueva, y abre el instalador de Android (permiso `REQUEST_INSTALL_PACKAGES`, FileProvider de Capacitor con `cache-path`). Android siempre pide tocar «Instalar»: no hay forma silenciosa fuera de Play Store.
+  Para probar sin publicar: rama aparte + `gh workflow run android.yml --ref <rama>` (solo compila; la APK queda en Artifacts).
   Las notas del release = mensaje del commit (se muestran en el aviso «Nueva versión»). Usar `[skip ci]` en commits que no deben generar versión.
 - `.github/workflows/pages.yml`: publica `www/` en https://karimster1.github.io/rutrex/
 - `keystore/` (NO va a git): llave de firma. Si se pierde, no se puede actualizar sin desinstalar (se borran las rutas).
