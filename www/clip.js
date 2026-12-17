@@ -1,7 +1,7 @@
 /* Pdal — clip animado de la ruta (video vertical 9:16 para redes sociales) */
 'use strict';
 
-const CLIP = { W: 720, H: 1280, DRAW: 8000, HOLD: 2000, FPS: 30 };   // 10 s en total
+const CLIP = { W: 720, H: 1280, DRAW: 8000, HOLD: 2000, ZOOM: 2000, FPS: 30 };   // 10 s, o 12 s con el zoom a la velocidad máxima
 let clipState = null;   // {ride, canvas, blob, mime, raf, recording}
 
 function clipUI() {
@@ -100,7 +100,7 @@ async function prepareClip(r, T) {
   const step = Math.max(1, r.dist / 700), path = [];
   proj.forEach((p, j) => { const q = path[path.length - 1]; if (!q || p.g !== q.g || p.d - q.d >= step || j === proj.length - 1) path.push(p); });
   if (T) attachRoute(T, path);
-  return { proj, path, bg, T, over, cum: cum.map(v => v * k), logo, mapOk: !!T || loaded.length > 0 };
+  return { proj, path, bg, T, over, cum: cum.map(v => v * k), logo, mapOk: !!T || loaded.length > 0, boost: topSpeed(r) };
 }
 
 // ---------- efectos: estela eléctrica + ruta carbonizada ----------
@@ -115,7 +115,7 @@ function pointAt(path, D) {
   const a = path[lo], b = path[hi], f = b.d > a.d ? clamp01((D - a.d) / (b.d - a.d)) : 0;
   return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, i: hi, dx: b.x - a.x, dy: b.y - a.y };
 }
-function drawRouteFx(g, P, total, tMs) {
+function drawRouteFx(g, P, total, tMs, noHead) {
   const pts = P.path, n = pts.length, D = clipD(tMs, total), done = tMs >= CLIP.DRAW, since = tMs - CLIP.DRAW;
   const L = Math.max(total * 0.1, 100);                         // largo de la estela (m)
   const burnEnd = done ? total : Math.max(0, D - L * 0.35);      // lo que ya quedó quemado
@@ -220,7 +220,7 @@ function drawRouteFx(g, P, total, tMs) {
     }
     g.globalAlpha = 1;
     // cabeza: orbe de energía
-    if (!done) {
+    if (!done && !noHead) {
       const pulse = 0.8 + 0.2 * Math.sin(tMs / 45);
       const rg = g.createRadialGradient(head.x, head.y, 0, head.x, head.y, 34 * pulse);
       rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.25, 'rgba(160,230,255,.95)'); rg.addColorStop(0.6, 'rgba(40,140,255,.35)'); rg.addColorStop(1, 'rgba(40,140,255,0)');
@@ -244,13 +244,17 @@ function drawRouteFx(g, P, total, tMs) {
   if (done) ring(last.x, last.y, '#ff5a14');
 }
 
-function drawClipFrame(g, r, P, prog, hold, tMs = performance.now()) {
+function drawClipFrame(g, r, P, prog, hold, tMs = performance.now(), u = -1) {
   const { W, H } = CLIP, pts = P.proj, total = r.dist, D = prog * total;
   g.drawImage(P.bg, 0, 0);
   let Q = P;
-  if (P.T) { Q = { path: drawTerrain(P.T, P.path, tMs) }; g.drawImage(P.T.cv, 0, 0); g.drawImage(P.over, 0, 0); }
+  if (P.T) { Q = { path: drawTerrain(P.T, P.path, tMs) }; g.drawImage(P.T.cv, 0, 0); }
   let i = 1; while (i < pts.length - 1 && pts[i].d < D) i++;
-  drawRouteFx(g, Q, total, tMs);
+  const zc = u >= 0 ? zoomCurve(u) : null, zoom = zc && zc.w > 0.002;
+  drawRouteFx(g, Q, total, tMs, zoom);
+  const F = zoom && drawBoostZoom(g, P, Q, total, tMs, zc);
+  if (P.T) g.drawImage(P.over, 0, 0);
+  if (F) drawAtoms(g, F, u * CLIP.ZOOM / 1000, zc.w);
   // cabecera
   if (P.logo.complete && P.logo.naturalWidth) g.drawImage(P.logo, 48, 52, 64, 64);
   g.fillStyle = '#eef2f6'; g.font = '800 40px system-ui, sans-serif'; g.fillText('Pdal', 128, 98);
@@ -292,6 +296,184 @@ function drawClipFrame(g, r, P, prog, hold, tMs = performance.now()) {
     const cr = '© OpenStreetMap' + (P.T ? ' · relieve Mapzen' : ''); g.fillText(cr, W - 48 - g.measureText(cr).width, H - 40);
   }
   if (!P.mapOk) { g.fillStyle = '#5d6875'; g.font = '18px system-ui'; g.fillText('(mapa no disponible sin conexión)', 48, 960); }
+  if (u >= 0) drawSpeedBadge(g, P, P.boost.kmh, u, u * CLIP.ZOOM / 1000);
+}
+
+// ---------- zoom en cámara lenta a la velocidad máxima ----------
+// Velocidad máxima sostenida (≥4 s): un salto del GPS de un solo punto no cuenta.
+function topSpeed(r) {
+  const p = (r.points || []).filter(q => q.t != null && q.d != null); let best = null;
+  for (let i = 1, j = 0; i < p.length; i++) {
+    if (p[i].g !== p[i - 1].g || p[i].t - p[i - 1].t > 15000) { j = i; continue; }       // pausa o corte de GPS
+    while (j < i - 1 && p[i].t - p[j + 1].t >= 4000) j++;
+    const dt = (p[i].t - p[j].t) / 1000; if (dt < 4 || dt > 30) continue;
+    const v = (p[i].d - p[j].d) / dt * 3.6;
+    if (!best || v > best.kmh) best = { kmh: v, D: (p[i].d + p[j].d) / 2 };
+  }
+  if (!best || best.kmh < 5 || best.kmh > 150 || !(r.dist > 0)) return null;
+  if (r.maxSpd > 0) best.kmh = Math.min(best.kmh, r.maxSpd);
+  best.t = Math.acos(1 - 2 * clamp01(best.D / r.dist)) / Math.PI * CLIP.DRAW;   // cuándo pasa la chispa por ahí
+  return best;
+}
+// La ruta casi se detiene durante el zoom, frenando y acelerando de a poco (sin saltos de velocidad).
+const SLOW_A = 0.12, SLOW_K = 0.03;
+function slowT(x) {
+  const A = SLOW_A, K = SLOW_K, ramp = y => y * (1 - (1 - K) * y / (2 * A)), r0 = ramp(A);
+  if (x <= A) return CLIP.ZOOM * ramp(x);
+  if (x <= 1 - A) return CLIP.ZOOM * (r0 + (x - A) * K);
+  const y = Math.min(A, x - (1 - A)); return CLIP.ZOOM * (r0 + (1 - 2 * A) * K + K * y + (1 - K) * y * y / (2 * A));
+}
+const clipLen = P => CLIP.DRAW + CLIP.HOLD + (P.boost ? CLIP.ZOOM : 0);
+// tiempo del video → tiempo de la ruta, y avance del zoom (u: 0..1, o −1 fuera de él)
+function clipAt(P, v) {
+  const b = P.boost; if (!b || v < b.t) return { t: v, u: -1 };
+  const e = v - b.t; if (e < CLIP.ZOOM) return { t: b.t + slowT(e / CLIP.ZOOM), u: e / CLIP.ZOOM };
+  return { t: v - CLIP.ZOOM + slowT(1), u: -1 };
+}
+function drawClipAt(g, r, P, v) {
+  const { t, u } = clipAt(P, v);
+  drawClipFrame(g, r, P, easeInOut(Math.min(1, t / CLIP.DRAW)), t >= CLIP.DRAW, t, u);
+}
+function zoomCurve(u) {
+  const inn = easeInOut(clamp01(u / 0.22)), out = easeInOut(clamp01((u - 0.8) / 0.2)), w = inn * (1 - out);
+  return { w, z: 1 + w * (2.5 + 0.6 * clamp01((u - 0.22) / 0.58)), rush: Math.sin(Math.PI * clamp01(u / 0.22)) + Math.sin(Math.PI * clamp01((u - 0.8) / 0.2)) };
+}
+const layer = (P, k) => P[k] || (P[k] = Object.assign(document.createElement('canvas'), { width: CLIP.W, height: CLIP.H }));
+// El mapa se acerca a la chispa (solo la zona del mapa: cabecera y perfil quedan fijos). Devuelve dónde quedó la chispa.
+function drawBoostZoom(g, P, Q, total, tMs, zc) {
+  const { W, H } = CLIP, D = clipD(tMs, total), h = pointAt(Q.path, D), b = pointAt(Q.path, Math.max(0, D - total * 0.01));
+  const L = layer(P, 'zl'), lg = L.getContext('2d');
+  lg.drawImage(g.canvas, 0, 0);                                            // el cuadro ya dibujado (mapa + estela, sin textos)
+  const M = layer(P, 'zm'), mg = M.getContext('2d'), { z, w } = zc;
+  const F = { x: mix(h.x, W / 2, w), y: mix(h.y, 810, w) };
+  mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalCompositeOperation = 'source-over'; mg.globalAlpha = 1; mg.clearRect(0, 0, W, H);
+  const passes = zc.rush > 0.05 ? 4 : 1;                                     // desenfoque de velocidad mientras se acerca o se aleja
+  for (let k = 0; k < passes; k++) {
+    const zk = z * (1 - k * 0.045 * zc.rush); mg.globalAlpha = k ? 0.32 : 1;
+    mg.setTransform(zk, 0, 0, zk, F.x - h.x * zk, F.y - h.y * zk); mg.drawImage(L, 0, 0);
+  }
+  mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalAlpha = 1;
+  const vg = mg.createRadialGradient(F.x, F.y, 60, F.x, F.y, 520);          // viñeta: todo se oscurece menos la chispa
+  vg.addColorStop(0, 'rgba(5,8,14,0)'); vg.addColorStop(1, `rgba(5,8,14,${0.75 * w})`); mg.fillStyle = vg; mg.fillRect(0, 0, W, H);
+  // bordes suaves arriba y abajo
+  const m = mg.createLinearGradient(0, 380, 0, 1000);
+  m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(0.16, '#000'); m.addColorStop(0.84, '#000'); m.addColorStop(1, 'rgba(0,0,0,0)');
+  mg.globalCompositeOperation = 'destination-in'; mg.fillStyle = m; mg.fillRect(0, 0, W, H); mg.globalCompositeOperation = 'source-over';
+  g.globalAlpha = Math.min(1, w * 1.6); g.drawImage(M, 0, 0);
+  g.globalAlpha = 1;
+  const dl = Math.hypot(h.x - b.x, h.y - b.y) || 1;
+  return { x: F.x, y: F.y, dx: (h.x - b.x) / dl, dy: (h.y - b.y) / dl };
+}
+// La chispa se desintegra: átomos que se desprenden hacia atrás por la velocidad.
+function drawAtoms(g, F, s, w) {
+  const bx = F.dx || -1, by = F.dy || 0, back = Math.atan2(-by, -bx), nx = by, ny = -bx;
+  g.save(); g.beginPath(); g.rect(0, 380, CLIP.W, 620); g.clip();
+  g.globalCompositeOperation = 'lighter';
+  // líneas de velocidad desde la chispa
+  for (let k = 0; k < 46; k++) {
+    const a = hash(k + 900) * Math.PI * 2, r0 = 90 + ((s * (700 + 500 * hash(k + 901)) + hash(k + 902) * 600) % 620), len = 40 + 140 * hash(k + 903);
+    g.strokeStyle = `rgba(190,230,255,${0.22 * w * (1 - r0 / 720)})`; g.lineWidth = 1 + 1.5 * hash(k + 904);
+    g.beginPath(); g.moveTo(F.x + Math.cos(a) * r0, F.y + Math.sin(a) * r0); g.lineTo(F.x + Math.cos(a) * (r0 + len), F.y + Math.sin(a) * (r0 + len)); g.stroke();
+  }
+  const R = 26 + 3 * Math.sin(s * 47);
+  let rg = g.createRadialGradient(F.x, F.y, 0, F.x, F.y, R * 5);
+  rg.addColorStop(0, `rgba(255,255,255,${w})`); rg.addColorStop(0.14, `rgba(160,235,255,${0.75 * w})`); rg.addColorStop(0.4, `rgba(40,120,255,${0.28 * w})`); rg.addColorStop(1, 'rgba(40,120,255,0)');
+  g.fillStyle = rg; g.beginPath(); g.arc(F.x, F.y, R * 5, 0, 7); g.fill();
+  // átomos: blanco → celeste → azul → violeta a medida que se enfrían
+  const cols = [[255, 255, 255], [140, 230, 255], [50, 120, 255], [140, 80, 255]];
+  for (let i = 0; i < 900; i++) {
+    const life = 0.5 + 0.9 * hash(i * 3 + 1), age = ((s + hash(i) * 7) / life) % 1, T = age * life;
+    const ang = back + (hash(i * 7 + 2) - 0.5) * Math.PI * (0.6 + 1.2 * hash(i + 31)), rr = R * (0.4 + 0.7 * hash(i + 9));
+    const sp = 60 + 640 * hash(i * 5 + 3) ** 2, dist = sp * T * (1 + 1.5 * T), side = (hash(i * 11 + 4) - 0.5) * 2;
+    const wob = Math.sin(T * 11 + i) * 16 * T + side * 70 * T * T;
+    const x = F.x + Math.cos(ang) * rr - bx * dist + nx * wob, y = F.y + Math.sin(ang) * rr - by * dist + ny * wob;
+    const c = age * 3, k0 = Math.min(2, Math.floor(c)), f = c - k0, A = cols[k0], B = cols[k0 + 1];
+    const al = (1 - age) ** 1.4 * w * (0.5 + 0.5 * hash(i + 55));
+    g.fillStyle = g.strokeStyle = `rgba(${Math.round(mix(A[0], B[0], f))},${Math.round(mix(A[1], B[1], f))},${Math.round(mix(A[2], B[2], f))},${al})`;
+    const sz = (1 + 4.2 * (1 - age)) * (0.5 + hash(i + 77));
+    if (hash(i + 13) < 0.4) { g.lineWidth = sz * 0.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + bx * sp * 0.08, y + by * sp * 0.08); g.stroke(); }
+    else g.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+  }
+  // fragmentos que se desprenden girando
+  for (let i = 0; i < 26; i++) {
+    const life = 0.9 + 0.6 * hash(i + 300), age = ((s + hash(i + 301) * 5) / life) % 1, T = age * life;
+    const ang = back + (hash(i + 302) - 0.5) * 2.2, d = R * 0.6 + (60 + 260 * hash(i + 303)) * T * (1 + T);
+    const x = F.x + Math.cos(ang) * d, y = F.y + Math.sin(ang) * d, sz = 3 + 6 * hash(i + 304) * (1 - age);
+    g.save(); g.translate(x, y); g.rotate(T * (4 + 8 * hash(i + 305))); g.fillStyle = `rgba(150,225,255,${(1 - age) * 0.8 * w})`; g.fillRect(-sz / 2, -sz / 2, sz, sz * 0.6); g.restore();
+  }
+  // núcleo que se deshace: borde irregular que parpadea
+  g.globalCompositeOperation = 'source-over';
+  for (let k = 0; k < 28; k++) {
+    const a = k / 28 * Math.PI * 2, rr = R * (0.42 + 0.22 * hash(k + Math.floor(s * 24) * 29));
+    g.fillStyle = `rgba(235,250,255,${0.9 * w})`; g.beginPath(); g.arc(F.x + Math.cos(a) * rr * 0.6, F.y + Math.sin(a) * rr * 0.6, rr * 0.45, 0, 7); g.fill();
+  }
+  g.fillStyle = `rgba(255,255,255,${w})`; g.beginPath(); g.arc(F.x, F.y, R * 0.45, 0, 7); g.fill();
+  g.restore();
+}
+// «Logro desbloqueado»: la velocidad máxima en rojo flameante
+const easeOutBack = t => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
+function drawSpeedBadge(g, P, kmh, u, s) {
+  const a0 = 0.17, a1 = 0.8; if (u < a0 || u > a1 + 0.1) return;
+  const p = clamp01((u - a0) / 0.09), out = clamp01((u - a1) / 0.1), alpha = clamp01(p * 3) * (1 - out);
+  const { W } = CLIP, cy = 560 - 30 * out, sc = (0.35 + 0.65 * easeOutBack(p)) * (1 + 0.15 * out);
+  g.save();
+  // destello y anillo al desbloquearse
+  if (p < 1) {
+    g.globalCompositeOperation = 'lighter';
+    g.strokeStyle = `rgba(255,140,40,${(1 - p) * 0.9})`; g.lineWidth = 10 * (1 - p) + 2; g.beginPath(); g.arc(W / 2, cy + 60, 40 + 340 * p, 0, 7); g.stroke();
+    const fl = g.createRadialGradient(W / 2, cy + 60, 0, W / 2, cy + 60, 300); fl.addColorStop(0, `rgba(255,200,120,${(1 - p) * 0.6})`); fl.addColorStop(1, 'rgba(255,80,20,0)');
+    g.fillStyle = fl; g.fillRect(0, cy - 240, W, 600); g.globalCompositeOperation = 'source-over';
+  }
+  // texto en una capa aparte, para deformarlo como el aire sobre el fuego
+  const C = layer(P, 'zt'), c = C.getContext('2d'), num = nf(kmh, 1);
+  c.clearRect(0, 0, W, 300); c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+  c.font = '800 132px system-ui, sans-serif'; const nw = c.measureText(num).width; c.font = '800 46px system-ui, sans-serif'; const uw = c.measureText(' km/h').width;
+  const x0 = W / 2 - (nw + uw) / 2, base = 230, fl = 0.85 + 0.15 * Math.sin(s * 31) * Math.sin(s * 17 + 1);
+  // llamas que salen de las cifras
+  c.globalCompositeOperation = 'lighter';
+  const tongue = (x, w, hh, sway, c0, c1) => {
+    const b0 = base - 22, top = b0 - hh, fg = c.createLinearGradient(0, b0, 0, top);
+    fg.addColorStop(0, 'rgba(255,60,10,0)'); fg.addColorStop(0.18, c0); fg.addColorStop(0.6, c1); fg.addColorStop(1, 'rgba(255,200,90,0)');
+    c.fillStyle = fg; c.beginPath(); c.moveTo(x - w, b0);
+    c.bezierCurveTo(x - w * 1.1, b0 - hh * 0.45, x - w * 0.2 + sway * 0.5, b0 - hh * 0.7, x + sway, top);
+    c.bezierCurveTo(x + w * 0.3 + sway * 0.5, b0 - hh * 0.65, x + w * 1.1, b0 - hh * 0.4, x + w, b0); c.fill();
+  };
+  for (let k = 0; k < 34; k++) {
+    const x = x0 + 6 + (nw + uw * 0.5) * hash(k + 60), f1 = 0.5 + 0.5 * Math.sin(s * (8 + 9 * hash(k)) + k * 2.3), f2 = 0.5 + 0.5 * Math.sin(s * (13 + 7 * hash(k + 9)) + k);
+    const hh = (40 + 120 * hash(k + 61) ** 1.5) * (0.55 + 0.45 * f1), w = 9 + 16 * hash(k + 62), sway = (f2 - 0.5) * 26;
+    tongue(x, w, hh, sway, 'rgba(255,60,10,.8)', 'rgba(255,120,20,.4)');
+    if (hash(k + 63) < 0.6) tongue(x + sway * 0.2, w * 0.5, hh * 0.55, sway * 0.6, 'rgba(255,230,140,.75)', 'rgba(255,170,50,.35)');
+  }
+  c.globalCompositeOperation = 'source-over';
+  const tg = c.createLinearGradient(0, base - 100, 0, base + 8);
+  tg.addColorStop(0, '#fff4b8'); tg.addColorStop(0.3, '#ffb020'); tg.addColorStop(0.62, '#ff3a10'); tg.addColorStop(1, '#a00c06');
+  c.shadowColor = '#ff2a0a'; c.shadowBlur = 34 * fl; c.lineWidth = 8; c.strokeStyle = 'rgba(60,0,0,.75)'; c.textAlign = 'left';
+  c.font = '800 132px system-ui, sans-serif'; c.strokeText(num, x0, base); c.fillStyle = tg; c.fillText(num, x0, base);
+  c.font = '800 46px system-ui, sans-serif'; c.strokeText(' km/h', x0 + nw, base); c.fillText(' km/h', x0 + nw, base);
+  c.shadowBlur = 0;
+  // brillo que cruza las cifras al aparecer
+  const sh = clamp01((u - a0 - 0.05) / 0.14);
+  if (sh > 0 && sh < 1) {
+    const sx = x0 - 100 + (nw + uw + 200) * sh, sg = c.createLinearGradient(sx - 60, 0, sx + 60, 0);
+    sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(255,255,230,.85)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+    c.globalCompositeOperation = 'source-atop'; c.fillStyle = sg; c.fillRect(0, 0, W, 300); c.globalCompositeOperation = 'source-over';
+  }
+  c.fillStyle = '#ffe6c8'; c.font = '800 28px system-ui, sans-serif'; c.textAlign = 'center'; c.shadowColor = '#ff5a14'; c.shadowBlur = 16;
+  if ('letterSpacing' in c) c.letterSpacing = '6px'; c.fillText('VELOCIDAD MÁXIMA', W / 2, 52); if ('letterSpacing' in c) c.letterSpacing = '0px'; c.shadowBlur = 0;
+  // la capa va a la pantalla en franjas que ondulan (calor)
+  g.globalAlpha = alpha; g.translate(W / 2, cy); g.scale(sc, sc); g.translate(-W / 2, -150);
+  for (let y = 0; y < 300; y += 4) {
+    const off = Math.sin(y * 0.09 + s * 15) * (y < 110 ? 2 : 1.2 + 3.5 * (1 - y / 300)) * (0.5 + 0.5 * p);
+    g.drawImage(C, 0, y, W, 4, off, y, W, 4);
+  }
+  // brasas que suben
+  g.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 40; k++) {
+    const life = 0.7 + 0.8 * hash(k + 400), age = ((s + hash(k + 401) * 3) / life) % 1;
+    const x = x0 + (nw + uw) * hash(k + 402) + Math.sin(age * 8 + k) * 10, y = base - 60 - age * (120 + 120 * hash(k + 403));
+    g.fillStyle = `rgba(255,${Math.round(120 + 100 * (1 - age))},40,${(1 - age) * 0.9})`; g.beginPath(); g.arc(x, y, 1.2 + 2.5 * (1 - age) * hash(k + 404), 0, 7); g.fill();
+  }
+  g.restore();
 }
 function clipFit(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 3 && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }
 const easeInOut = t => -(Math.cos(Math.PI * t) - 1) / 2;
@@ -319,12 +501,11 @@ async function encodeMp4(r, P, onProgress) {
   enc.configure(cfg);
   const c = document.createElement('canvas'); c.width = CLIP.W; c.height = CLIP.H;
   const g = c.getContext('2d');
-  const total = Math.round((CLIP.DRAW + CLIP.HOLD) / 1000 * CLIP.FPS), us = 1e6 / CLIP.FPS;
+  const total = Math.round(clipLen(P) / 1000 * CLIP.FPS), us = 1e6 / CLIP.FPS;
   for (let f = 0; f < total; f++) {
     if (fail) throw fail;
     if (!clipState || clipState.P !== P) { enc.close(); return null; }      // se cerró o cambió el clip
-    const t = f * 1000 / CLIP.FPS;
-    drawClipFrame(g, r, P, easeInOut(Math.min(1, t / CLIP.DRAW)), t >= CLIP.DRAW, t);
+    drawClipAt(g, r, P, f * 1000 / CLIP.FPS);
     const frame = new VideoFrame(c, { timestamp: Math.round(f * us), duration: Math.round(us) });
     enc.encode(frame, { keyFrame: f % CLIP.FPS === 0 });
     frame.close();
@@ -404,9 +585,9 @@ function playClip(record) {
   if (record && !rec) $('clipStatus').textContent = 'Este dispositivo no permite grabar el video, pero puedes ver la animación.';
   const t0 = performance.now();
   const frame = now => {
-    const t = now - t0, prog = easeInOut(Math.min(1, t / CLIP.DRAW)), hold = t >= CLIP.DRAW;
-    drawClipFrame(g, st.ride, st.P, prog, hold, t);
-    if (t < CLIP.DRAW + CLIP.HOLD) st.raf = requestAnimationFrame(frame);
+    const t = now - t0;
+    drawClipAt(g, st.ride, st.P, t);
+    if (t < clipLen(st.P)) st.raf = requestAnimationFrame(frame);
     else if (rec && rec.state === 'recording') rec.stop();
   };
   st.raf = requestAnimationFrame(frame);
