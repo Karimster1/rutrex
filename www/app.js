@@ -138,7 +138,7 @@ function makeMap(el) {
   if (window.L) {
     const m = L.map(el, { zoomControl: false, attributionControl: true }).setView([-33.4372, -70.6345], 13);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
-    const lines = L.layerGroup().addTo(m);
+    const lines = L.layerGroup().addTo(m), cpg = L.layerGroup().addTo(m);
     let me = null, start = null, line = null, lineG = null, lineN = 0, drawn = 0;
     return {
       route(points) {
@@ -166,6 +166,17 @@ function makeMap(el) {
       fit(points) { if (points.length > 1) m.fitBounds(points.map(p => [p.lat, p.lon]), { padding: [20, 20] }); else if (points.length) m.setView([points[0].lat, points[0].lon], 15); },
       resize() { m.invalidateSize(); },
       reset() { lines.clearLayers(); line = null; drawn = 0; if (start) { m.removeLayer(start); start = null; } },
+      cps(list, points, onTap) {                                            // banderas de checkpoint
+        cpg.clearLayers();
+        list.forEach((cp, i) => {
+          const p = pointAtD(points, cp.d); if (!p) return;
+          const html = `<div class="cp-flag${cp.auto ? ' auto' : ''}"><i></i><b></b></div>`;
+          const mk = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(cpg);
+          mk.getElement().querySelector('b').textContent = cp.name;
+          if (onTap) mk.on('click', () => onTap(i));
+        });
+      },
+      onPick(fn) { m.off('click'); if (fn) m.on('click', e => fn(e.latlng.lat, e.latlng.lng)); el.classList.toggle('picking', !!fn); },
     };
   }
   // respaldo sin internet: traza la ruta en un canvas
@@ -184,7 +195,7 @@ function makeMap(el) {
     pts.forEach((p, i) => { const [x, y] = P(p); (i && p.g === pts[i - 1].g) ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
     if (meP) { const [x, y] = P(meP); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 7 * devicePixelRatio, 0, 7); g.fill(); }
   };
-  return { route(p) { pts = p; draw(); }, end() {}, me(lat, lon) { meP = { lat, lon }; draw(); }, center() {}, fit() { draw(); }, resize: draw, reset() { pts = []; draw(); } };
+  return { route(p) { pts = p; draw(); }, end() {}, me(lat, lon) { meP = { lat, lon }; draw(); }, center() {}, fit() { draw(); }, resize: draw, reset() { pts = []; draw(); }, cps() {}, onPick() {} };
 }
 
 // ---------- gráficos ----------
@@ -570,6 +581,7 @@ async function renderDetail(id) {
   $('dStats').innerHTML = st.map(([l, v, u, big, cls]) => `<div class="stat${big ? ' big' : ''}"><div class="lbl">${l}</div><div class="val ${cls || ''}"><b>${v}</b><small>${u}</small></div></div>`).join('');
   if (!detailMap) detailMap = makeMap($('dMap'));
   detailMap.reset(); detailMap.resize(); detailMap.route(r.points); if (r.points.length) detailMap.end(r.points[r.points.length - 1]); detailMap.fit(r.points);
+  cpPick(false); renderCps();
   drawSeries($('dProfile'), r.points.map(p => p.d), r.points.map(p => p.ele));
   drawSeries($('dSpeed'), r.points.map(p => p.d), r.points.map(p => p.s), { color: '#38bdf8', unit: 'km/h' });
   // parciales
@@ -583,6 +595,67 @@ async function renderDetail(id) {
   $('dSplits').innerHTML = rows.length ? '<tr><th>Km</th><th>Tiempo</th><th>km/h</th><th style="width:35%"></th><th>▲ m</th></tr>' + rows.map(x =>
     `<tr><td>${x.km}</td><td>${fmtTime(x.dt).replace(/^0:/, '')}</td><td>${nf(x.kmh, 1)}</td><td><div class="bar" style="width:${x.kmh / fast * 100}%"></div></td><td>${nf(x.gain)}</td></tr>`).join('')
     : '<tr><td class="hint">Ruta de menos de 1 km.</td></tr>';
+}
+
+// ---------- checkpoints ----------
+// ride.cps = [{ d, name }] solo si el usuario los editó; si no existe, se sugiere el punto de retorno (no se guarda).
+function pointAtD(points, d) {
+  let lo = 0, hi = points.length - 1; if (hi < 0) return null;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (points[m].d < d) lo = m; else hi = m; }
+  return Math.abs(points[hi].d - d) < Math.abs(points[lo].d - d) ? points[hi] : points[lo];
+}
+// Retorno: el punto más lejano de la partida, si después la ruta vuelve cerca de donde empezó (ida y vuelta o vuelta en círculo).
+function turnaround(r) {
+  const pts = (r.points || []).filter(p => p.lat != null); if (pts.length < 20 || !(r.dist > 1500)) return null;
+  const a = pts[0]; let far = null, R = 0;
+  for (const p of pts) { const k = haversine(a, p); if (k > R) { R = k; far = p; } }
+  const back = haversine(a, pts[pts.length - 1]);
+  if (R < 700 || back > R * 0.35 || far.d < r.dist * 0.15 || far.d > r.dist * 0.85) return null;
+  return { d: far.d, name: 'Retorno', auto: true };
+}
+function checkpointsOf(r) {
+  if (Array.isArray(r.cps)) return r.cps;
+  const t = turnaround(r); return t ? [t] : [];
+}
+async function saveCps(list) {
+  current.cps = list.map(({ d, name }) => ({ d, name })).sort((a, b) => a.d - b.d);
+  await DB.putRide(current); renderCps();
+}
+function renderCps() {
+  const r = current, list = checkpointsOf(r);
+  detailMap.cps(list, r.points, i => editCp(i));
+  $('cpList').innerHTML = '';
+  if (!list.length) $('cpList').innerHTML = '<div class="hint">Sin checkpoints. Agrega uno tocando el mapa.</div>';
+  list.forEach((cp, i) => {
+    const row = document.createElement('div'); row.className = 'cp-row';
+    row.innerHTML = `<span class="cp-ico">🚩</span><div class="cp-txt"><b></b><small>km ${nf(cp.d / 1000, 1)}${cp.auto ? ' · detectado solo' : ''}</small></div><button class="cp-b" aria-label="Renombrar">✎</button><button class="cp-b" aria-label="Quitar">✕</button>`;
+    row.querySelector('b').textContent = cp.name;
+    const [ren, del] = row.querySelectorAll('button');
+    ren.onclick = () => editCp(i); del.onclick = () => { if (confirm(`¿Quitar el checkpoint «${cp.name}»?`)) saveCps(list.filter((x, j) => j !== i)); };
+    $('cpList').appendChild(row);
+  });
+  $('btnCpAdd').disabled = list.length >= 10;
+}
+function editCp(i) {
+  const list = checkpointsOf(current).slice(), n = prompt('Nombre del checkpoint', list[i].name);
+  if (n == null) return; list[i] = { d: list[i].d, name: n.trim().slice(0, 30) || 'Checkpoint' }; saveCps(list);
+}
+function cpPick(on) {
+  $('btnCpAdd').textContent = on ? 'Cancelar' : '🚩 Agregar checkpoint';
+  $('btnCpAdd').classList.toggle('on', on);
+  detailMap.onPick(on ? (lat, lon) => {
+    const pts = current.points; let best = null, bd = Infinity;
+    for (const p of pts) { if (p.lat == null) continue; const k = haversine({ lat, lon }, p); if (k < bd) { bd = k; best = p; } }
+    // si la ruta pasa dos veces por ahí (ida y vuelta), se queda con el primer paso
+    const first = best && pts.find(p => p.lat != null && haversine({ lat, lon }, p) <= bd + 25); if (first) best = first;
+    cpPick(false);
+    if (!best) return;
+    const list = checkpointsOf(current).slice();
+    const n = prompt('Nombre del checkpoint (ej.: Estatua, Mirador, Cumbre)', `Checkpoint ${list.length + 1}`);
+    if (n == null) return;
+    list.push({ d: best.d, name: n.trim().slice(0, 30) || 'Checkpoint' }); saveCps(list);
+  } : null);
+  if (on) toast('Toca la ruta en el mapa donde quieres el checkpoint.', 3500);
 }
 
 function toGpx(r) {
@@ -825,6 +898,7 @@ async function init() {
   $('btnGpx').onclick = exportGpx;
   $('btnClip').onclick = () => openClip(current);
   $('btnDelete').onclick = async () => { if (confirm(`¿Eliminar "${current.name}"? No se puede deshacer.`)) { await DB.delRide(current.id); toast('Ruta eliminada'); show('history'); } };
+  $('btnCpAdd').onclick = () => cpPick(!$('btnCpAdd').classList.contains('on'));
   $('btnRename').onclick = async () => { const n = prompt('Nombre de la ruta', current.name); if (n && n.trim()) { current.name = n.trim(); await DB.putRide(current); $('dTitle').textContent = current.name; } };
   $('btnImport').onclick = () => $('fileGpx').click();
   $('fileGpx').onchange = e => { if (e.target.files[0]) importGpx(e.target.files[0]); e.target.value = ''; };

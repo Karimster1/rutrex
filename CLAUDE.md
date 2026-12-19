@@ -15,6 +15,10 @@ Público: el autor y sus amigos/ciclistas. Estilo: oscuro, acento naranjo #ff6a1
   - `clip.js`: clip animado 9:16 (720×1280, 10 s: `CLIP.DRAW` 8000 + `HOLD` 2000). Estela eléctrica azul + ruta carbonizada (`drawRouteFx`, aleatorio determinista con `hash`).
     Zoom a la velocidad máxima (`CLIP.ZOOM` 2000, clip de 12 s): `topSpeed` = máxima sostenida ≥4 s (filtra saltos del GPS, nunca sobre `ride.maxSpd`); `clipAt` convierte tiempo del video en tiempo de la ruta (cámara lenta con `slowT`, sin saltos de velocidad).
     Dibujar siempre con `drawClipAt(g, r, P, v)` y la duración con `clipLen(P)`. Solo se acerca el mapa (`drawBoostZoom`), con átomos (`drawAtoms`) y la cifra en rojo flameante (`drawSpeedBadge`). Rutas sin tiempos: 10 s sin zoom.
+    Antes de partir, `CLIP.INTRO` 1800 ms: la chispa carga energía girando en su lugar (`introCurve` + `drawCharge`, reutiliza `drawBoostZoom`). `clipAt` devuelve `ui` (0..1) durante la intro.
+    Checkpoints (`drawCheckpoints`): bandera gris que se enciende dorada al pasar la chispa, con cartel «CHECKPOINT / nombre»; el cartel se va cuando llega el siguiente.
+  - Checkpoints (app.js): `ride.cps = [{ d, name }]` (d = metros recorridos) solo existe si el usuario los editó; si no, `checkpointsOf` sugiere el retorno (`turnaround`: punto más lejano de la partida cuando la ruta vuelve a ≤35 % de esa distancia), sin guardarlo.
+    En el detalle: «Agregar checkpoint» → tocar el mapa (se pega al punto más cercano; si la ruta pasa dos veces, al primer paso) → nombre con `prompt`. Nunca modificar `points` al editar checkpoints.
     Video MP4 con WebCodecs + mp4-muxer local (`encodeMp4`, funciona sin internet); MediaRecorder solo como respaldo (da MP4 fragmentado con duración 0, evitarlo).
     Guardar: Filesystem → `Movies/Pdal` (Galería). Compartir: Share plugin. En web: descarga / `navigator.share`.
   - `terrain.js`: clip con relieve real en 3D (WebGL2 propio, sin librerías). Alturas: Terrain Tiles de Mapzen/AWS (Terrarium); textura: OSM oscurecido. `prepareTerrain` → `attachRoute` (cámara) → `drawTerrain` por cuadro,

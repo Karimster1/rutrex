@@ -1,7 +1,7 @@
 /* Pdal — clip animado de la ruta (video vertical 9:16 para redes sociales) */
 'use strict';
 
-const CLIP = { W: 720, H: 1280, DRAW: 8000, HOLD: 2000, ZOOM: 2000, FPS: 30 };   // 10 s, o 12 s con el zoom a la velocidad máxima
+const CLIP = { W: 720, H: 1280, INTRO: 1800, DRAW: 8000, HOLD: 2000, ZOOM: 2000, FPS: 30 };   // 11,8 s, o 13,8 s con el zoom a la velocidad máxima
 let clipState = null;   // {ride, canvas, blob, mime, raf, recording}
 
 function clipUI() {
@@ -100,7 +100,7 @@ async function prepareClip(r, T) {
   const step = Math.max(1, r.dist / 700), path = [];
   proj.forEach((p, j) => { const q = path[path.length - 1]; if (!q || p.g !== q.g || p.d - q.d >= step || j === proj.length - 1) path.push(p); });
   if (T) attachRoute(T, path);
-  return { proj, path, bg, T, over, cum: cum.map(v => v * k), logo, mapOk: !!T || loaded.length > 0, boost: topSpeed(r) };
+  return { proj, path, bg, T, over, cum: cum.map(v => v * k), logo, mapOk: !!T || loaded.length > 0, boost: topSpeed(r), cps: checkpointsOf(r) };
 }
 
 // ---------- efectos: estela eléctrica + ruta carbonizada ----------
@@ -244,17 +244,19 @@ function drawRouteFx(g, P, total, tMs, noHead) {
   if (done) ring(last.x, last.y, '#ff5a14');
 }
 
-function drawClipFrame(g, r, P, prog, hold, tMs = performance.now(), u = -1) {
+function drawClipFrame(g, r, P, prog, hold, tMs = performance.now(), u = -1, ui = -1) {
   const { W, H } = CLIP, pts = P.proj, total = r.dist, D = prog * total;
   g.drawImage(P.bg, 0, 0);
   let Q = P;
   if (P.T) { Q = { path: drawTerrain(P.T, P.path, tMs) }; g.drawImage(P.T.cv, 0, 0); }
   let i = 1; while (i < pts.length - 1 && pts[i].d < D) i++;
-  const zc = u >= 0 ? zoomCurve(u) : null, zoom = zc && zc.w > 0.002;
+  const zc = u >= 0 ? zoomCurve(u) : ui >= 0 ? introCurve(ui) : null, zoom = zc && zc.w > 0.002;
   drawRouteFx(g, Q, total, tMs, zoom);
+  drawCheckpoints(g, P, Q, total, tMs);
   const F = zoom && drawBoostZoom(g, P, Q, total, tMs, zc);
   if (P.T) g.drawImage(P.over, 0, 0);
-  if (F) drawAtoms(g, F, u * CLIP.ZOOM / 1000, zc.w);
+  if (F && u >= 0) drawAtoms(g, F, u * CLIP.ZOOM / 1000, zc.w);
+  if (ui >= 0) drawCharge(g, F, ui, ui * CLIP.INTRO / 1000, zc.w, Q.path[0]);
   // cabecera
   if (P.logo.complete && P.logo.naturalWidth) g.drawImage(P.logo, 48, 52, 64, 64);
   g.fillStyle = '#eef2f6'; g.font = '800 40px system-ui, sans-serif'; g.fillText('Pdal', 128, 98);
@@ -266,7 +268,7 @@ function drawClipFrame(g, r, P, prog, hold, tMs = performance.now(), u = -1) {
   g.fillStyle = '#8e9aa8'; g.font = '26px system-ui, sans-serif';
   g.fillText(new Date(r.start).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), 48, 222);
   // contadores
-  const km = D / 1000, time = r.moving * prog, gain = P.cum[Math.min(i, P.cum.length - 1)] || 0;
+  const km = D / 1000 || 0, time = r.moving * prog, gain = P.cum[Math.min(i, P.cum.length - 1)] || 0;
   const avg = r.moving > 0 ? (r.dist / 1000) / (r.moving / 3600000) : 0;
   const cols = [['DISTANCIA', nf(km, 2), 'km'], ['TIEMPO', fmtTime(time), ''], [hold ? 'VEL. MEDIA' : 'DESNIVEL +', hold ? nf(avg, 1) : nf(gain), hold ? 'km/h' : 'm']];
   cols.forEach(([l, v, u], c) => {
@@ -323,16 +325,18 @@ function slowT(x) {
   if (x <= 1 - A) return CLIP.ZOOM * (r0 + (x - A) * K);
   const y = Math.min(A, x - (1 - A)); return CLIP.ZOOM * (r0 + (1 - 2 * A) * K + K * y + (1 - K) * y * y / (2 * A));
 }
-const clipLen = P => CLIP.DRAW + CLIP.HOLD + (P.boost ? CLIP.ZOOM : 0);
+const clipLen = P => CLIP.INTRO + CLIP.DRAW + CLIP.HOLD + (P.boost ? CLIP.ZOOM : 0);
 // tiempo del video → tiempo de la ruta, y avance del zoom (u: 0..1, o −1 fuera de él)
 function clipAt(P, v) {
-  const b = P.boost; if (!b || v < b.t) return { t: v, u: -1 };
-  const e = v - b.t; if (e < CLIP.ZOOM) return { t: b.t + slowT(e / CLIP.ZOOM), u: e / CLIP.ZOOM };
-  return { t: v - CLIP.ZOOM + slowT(1), u: -1 };
+  if (v < CLIP.INTRO) return { t: 0, u: -1, ui: v / CLIP.INTRO };            // la chispa carga energía antes de partir
+  v -= CLIP.INTRO;
+  const b = P.boost; if (!b || v < b.t) return { t: v, u: -1, ui: -1 };
+  const e = v - b.t; if (e < CLIP.ZOOM) return { t: b.t + slowT(e / CLIP.ZOOM), u: e / CLIP.ZOOM, ui: -1 };
+  return { t: v - CLIP.ZOOM + slowT(1), u: -1, ui: -1 };
 }
 function drawClipAt(g, r, P, v) {
-  const { t, u } = clipAt(P, v);
-  drawClipFrame(g, r, P, easeInOut(Math.min(1, t / CLIP.DRAW)), t >= CLIP.DRAW, t, u);
+  const { t, u, ui } = clipAt(P, v);
+  drawClipFrame(g, r, P, easeInOut(Math.min(1, t / CLIP.DRAW)), t >= CLIP.DRAW, t, u, ui);
 }
 function zoomCurve(u) {
   const inn = easeInOut(clamp01(u / 0.22)), out = easeInOut(clamp01((u - 0.8) / 0.2)), w = inn * (1 - out);
@@ -341,11 +345,12 @@ function zoomCurve(u) {
 const layer = (P, k) => P[k] || (P[k] = Object.assign(document.createElement('canvas'), { width: CLIP.W, height: CLIP.H }));
 // El mapa se acerca a la chispa (solo la zona del mapa: cabecera y perfil quedan fijos). Devuelve dónde quedó la chispa.
 function drawBoostZoom(g, P, Q, total, tMs, zc) {
-  const { W, H } = CLIP, D = clipD(tMs, total), h = pointAt(Q.path, D), b = pointAt(Q.path, Math.max(0, D - total * 0.01));
+  const { W, H } = CLIP, D = clipD(tMs, total), h = pointAt(Q.path, D);
+  const b = D > 0 ? pointAt(Q.path, Math.max(0, D - total * 0.01)) : (q => ({ x: 2 * h.x - q.x, y: 2 * h.y - q.y }))(pointAt(Q.path, total * 0.01));   // al partir: hacia dónde va
   const L = layer(P, 'zl'), lg = L.getContext('2d');
   lg.drawImage(g.canvas, 0, 0);                                            // el cuadro ya dibujado (mapa + estela, sin textos)
   const M = layer(P, 'zm'), mg = M.getContext('2d'), { z, w } = zc;
-  const F = { x: mix(h.x, W / 2, w), y: mix(h.y, 810, w) };
+  const F = { x: mix(h.x, W / 2, w) + (zc.jx || 0), y: mix(h.y, zc.ty || 810, w) + (zc.jy || 0) };
   mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalCompositeOperation = 'source-over'; mg.globalAlpha = 1; mg.clearRect(0, 0, W, H);
   const passes = zc.rush > 0.05 ? 4 : 1;                                     // desenfoque de velocidad mientras se acerca o se aleja
   for (let k = 0; k < passes; k++) {
@@ -363,6 +368,120 @@ function drawBoostZoom(g, P, Q, total, tMs, zc) {
   g.globalAlpha = 1;
   const dl = Math.hypot(h.x - b.x, h.y - b.y) || 1;
   return { x: F.x, y: F.y, dx: (h.x - b.x) / dl, dy: (h.y - b.y) / dl };
+}
+// ---------- carga de energía antes de partir (como un «spin dash») ----------
+function introCurve(u) {
+  const inn = easeInOut(clamp01(u / 0.25)), out = easeInOut(clamp01((u - 0.86) / 0.14)), w = inn * (1 - out);
+  const ch = clamp01((u - 0.12) / 0.72), sh = ch > 0.55 && u < 0.86 ? (ch - 0.55) * 9 : 0;       // tiembla al final de la carga
+  return { w, z: 1 + w * (2.3 + 0.6 * clamp01((u - 0.25) / 0.6)), ty: 700,
+    rush: 0.6 * Math.sin(Math.PI * clamp01(u / 0.25)) + 1.4 * Math.sin(Math.PI * clamp01((u - 0.86) / 0.14)),
+    jx: (hash(Math.floor(u * 400)) - 0.5) * sh, jy: (hash(Math.floor(u * 400) + 7) - 0.5) * sh };
+}
+function drawCharge(g, F, u, s, w, start) {
+  const ch = clamp01((u - 0.12) / 0.72), rel = clamp01((u - 0.84) / 0.12);
+  const c = F || { x: start.x, y: start.y, dx: 1, dy: 0 }, bx = -(c.dx || 1), by = -(c.dy || 0);
+  g.save(); g.beginPath(); g.rect(0, 380, CLIP.W, 620); g.clip();
+  g.globalCompositeOperation = 'lighter';
+  // energía que entra en espiral hacia la chispa
+  for (let i = 0; i < 320; i++) {
+    const life = 0.35 + 0.5 * hash(i + 1100), age = ((s + hash(i + 1101) * 3) / life) % 1, r0 = 110 + 260 * hash(i + 1102);
+    const r = r0 * (1 - age) ** 1.6, a = hash(i + 1103) * Math.PI * 2 + (1 - age) * 3.2 * (hash(i + 1104) < 0.5 ? 1 : -1);
+    const x = c.x + Math.cos(a) * r, y = c.y + Math.sin(a) * r * 0.8, al = (0.25 + 0.75 * age) * w * (0.3 + 0.7 * ch) * (1 - rel);
+    g.strokeStyle = age > 0.7 ? `rgba(255,255,255,${al})` : `rgba(110,210,255,${al})`; g.lineWidth = 1 + 2 * age;
+    const tx = -Math.sin(a), ty = Math.cos(a), k = 6 + 16 * (1 - age);
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (c.x - x) * 0.08 + tx * k * 0.3, y + (c.y - y) * 0.08 + ty * k * 0.3); g.stroke();
+  }
+  // polvo que levanta hacia atrás mientras gira en su lugar
+  g.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < 36; i++) {
+    const life = 0.5 + 0.5 * hash(i + 1200), age = ((s + hash(i + 1201) * 2) / life) % 1, sp = (60 + 160 * hash(i + 1202)) * ch;
+    const ang = Math.atan2(by, bx) + (hash(i + 1203) - 0.5) * 1.4, d = 26 + sp * age * life * 2;
+    const x = c.x + Math.cos(ang) * d, y = c.y + Math.sin(ang) * d - 30 * age * age;
+    g.fillStyle = `rgba(190,200,215,${0.22 * (1 - age) * w * ch})`; g.beginPath(); g.arc(x, y, 6 + 22 * age, 0, 7); g.fill();
+  }
+  g.globalCompositeOperation = 'lighter';
+  // anillos de energía inclinados que giran cada vez más rápido
+  const phi = Math.PI * 2 * (1.2 * s + 1.6 * s * s), R = 40 + 30 * ch + 5 * Math.sin(s * 50);
+  for (let k = 0; k < 3; k++) {
+    const rot = phi * (k % 2 ? -0.6 : 1) + k * 1.1, rr = R * (1.5 + 0.55 * k);
+    g.strokeStyle = `rgba(${k ? '90,170,255' : '170,235,255'},${(0.55 - 0.12 * k) * w * (0.3 + 0.7 * ch) * (1 - rel)})`; g.lineWidth = 3 - 0.6 * k;
+    g.beginPath(); g.ellipse(c.x, c.y, rr, rr * 0.38, rot * 0.25 + k, phi * (1 + k * 0.3), phi * (1 + k * 0.3) + 4.2); g.stroke();
+  }
+  // la bola girando: aspas de luz con estela (como Sonic en su propio eje)
+  const rg = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, R * 3.2);
+  rg.addColorStop(0, `rgba(255,255,255,${0.8 * w})`); rg.addColorStop(0.1, `rgba(120,210,255,${0.45 * w})`); rg.addColorStop(0.4, `rgba(30,90,255,${0.22 * w})`); rg.addColorStop(1, 'rgba(40,110,255,0)');
+  g.fillStyle = rg; g.beginPath(); g.arc(c.x, c.y, R * 3.2, 0, 7); g.fill();
+  for (let k = 0; k < 5; k++) {
+    const a0 = phi * 1.8 + k * Math.PI * 2 / 5, len = 0.6 + 1.3 * ch;
+    for (let j = 0; j < 4; j++) {                                             // la misma aspa repetida = desenfoque de giro
+      g.strokeStyle = `rgba(${j ? '40,140,255' : '220,245,255'},${(0.95 - j * 0.2) * w})`; g.lineWidth = 9 - j * 1.6;
+      g.beginPath(); g.arc(c.x, c.y, R * (0.75 + 0.14 * j), a0 - j * 0.22, a0 - j * 0.22 + len); g.stroke();
+    }
+  }
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = `rgba(255,255,255,${w})`; g.beginPath(); g.arc(c.x, c.y, R * (0.32 + 0.1 * ch), 0, 7); g.fill();
+  // ¡sale disparada!: destello y onda expansiva
+  if (rel > 0) {
+    g.globalCompositeOperation = 'lighter';
+    g.strokeStyle = `rgba(170,235,255,${(1 - rel) * 0.9})`; g.lineWidth = 14 * (1 - rel) + 2; g.beginPath(); g.arc(c.x, c.y, 30 + 620 * rel, 0, 7); g.stroke();
+    const fl = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, 300); fl.addColorStop(0, `rgba(255,255,255,${(1 - rel) * 0.85})`); fl.addColorStop(0.5, `rgba(150,215,255,${(1 - rel) * 0.3})`); fl.addColorStop(1, 'rgba(120,200,255,0)');
+    g.fillStyle = fl; g.beginPath(); g.arc(c.x, c.y, 300, 0, 7); g.fill();
+    for (let k = 0; k < 40; k++) {
+      const a = hash(k + 1300) * Math.PI * 2, r0 = 40 + 700 * rel * (0.6 + 0.4 * hash(k + 1301));
+      g.strokeStyle = `rgba(220,245,255,${(1 - rel) * 0.8})`; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(c.x + Math.cos(a) * r0, c.y + Math.sin(a) * r0); g.lineTo(c.x + Math.cos(a) * (r0 + 90), c.y + Math.sin(a) * (r0 + 90)); g.stroke();
+    }
+  }
+  g.restore();
+}
+
+// ---------- checkpoints: se encienden cuando la chispa pasa por ellos ----------
+function drawCheckpoints(g, P, Q, total, tMs) {
+  const cps = P.cps; if (!cps || !cps.length) return;
+  const D = clipD(tMs, total), done = tMs >= CLIP.DRAW, reach = d => Math.acos(1 - 2 * clamp01(d / (total || 1))) / Math.PI * CLIP.DRAW;
+  for (const [ci, cp] of cps.entries()) {
+    const p = pointAt(Q.path, cp.d), lit = done || D >= cp.d;
+    const tReach = Math.acos(1 - 2 * clamp01(cp.d / (total || 1))) / Math.PI * CLIP.DRAW, age = tMs - tReach;
+    const pop = lit ? clamp01(age / 260) : 0, H = 44 * (lit ? 0.7 + 0.3 * easeOutBack(pop) : 0.7);
+    g.save(); g.translate(p.x, p.y);
+    if (lit && age < 700) {                                                     // destello dorado al alcanzarlo
+      const k = clamp01(age / 700); g.globalCompositeOperation = 'lighter';
+      g.strokeStyle = `rgba(255,210,90,${1 - k})`; g.lineWidth = 6 * (1 - k) + 1; g.beginPath(); g.arc(0, 0, 10 + 90 * k, 0, 7); g.stroke();
+      for (let m = 0; m < 14; m++) { const a = hash(m + cp.d) * 7, r = 14 + 80 * k; g.fillStyle = `rgba(255,230,140,${1 - k})`; g.fillRect(Math.cos(a) * r - 2, Math.sin(a) * r - 2, 4, 4); }
+      g.globalCompositeOperation = 'source-over';
+    }
+    // poste y bandera que flamea
+    g.strokeStyle = lit ? '#f2f2f2' : 'rgba(200,210,220,.55)'; g.lineWidth = 3; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -H); g.stroke();
+    g.beginPath(); g.moveTo(1, -H);
+    for (let k = 0; k <= 6; k++) { const x = k * 5, wv = Math.sin(tMs / 120 - k * 0.9) * (lit ? 3 : 1.2) * k / 6; g.lineTo(x, -H + wv); }
+    for (let k = 6; k >= 0; k--) { const x = k * 5, wv = Math.sin(tMs / 120 - k * 0.9) * (lit ? 3 : 1.2) * k / 6; g.lineTo(x, -H + 18 + wv); }
+    g.closePath();
+    if (lit) { g.shadowColor = '#ffb020'; g.shadowBlur = 14; }
+    g.fillStyle = lit ? '#ffc21a' : 'rgba(160,170,180,.45)'; g.fill(); g.shadowBlur = 0;
+    g.fillStyle = lit ? '#ffc21a' : 'rgba(200,210,220,.55)'; g.beginPath(); g.arc(0, 0, 4, 0, 7); g.fill();
+    g.restore();
+    // cartel «CHECKPOINT / nombre» al alcanzarlo, y después solo el nombre
+    if (!lit) continue;
+    const nx = cps[ci + 1], till = Math.min(1900, nx ? reach(nx.d) - tReach : 1900);       // el cartel se va cuando llega el siguiente
+    const show = age < till && !done ? clamp01(age / 200) * (1 - clamp01((age - (till - 400)) / 400)) : 0;
+    g.save(); g.textAlign = 'center';
+    const name = clipFit(g, cp.name || 'Checkpoint', 300);
+    if (show > 0) {
+      const sc = 0.6 + 0.4 * easeOutBack(clamp01(age / 280)), bx = Math.min(CLIP.W - 170, Math.max(170, p.x)), by = Math.max(470, p.y - H - 58);
+      g.globalAlpha = show; g.translate(bx, by); g.scale(sc, sc);
+      g.font = '800 30px system-ui, sans-serif'; const tw = Math.max(200, g.measureText(name).width + 40);
+      g.fillStyle = 'rgba(12,14,18,.82)'; g.strokeStyle = '#ffc21a'; g.lineWidth = 3;
+      g.beginPath(); g.roundRect(-tw / 2, -46, tw, 84, 14); g.fill(); g.stroke();
+      g.fillStyle = '#ffc21a'; g.font = '800 20px system-ui, sans-serif'; if ('letterSpacing' in g) g.letterSpacing = '5px';
+      g.fillText('CHECKPOINT', 0, -16); if ('letterSpacing' in g) g.letterSpacing = '0px';
+      g.fillStyle = '#ffffff'; g.font = '800 30px system-ui, sans-serif'; g.fillText(name, 0, 22);
+    } else if (age >= till || done) {
+      g.font = '700 17px system-ui, sans-serif'; g.lineWidth = 4; g.strokeStyle = 'rgba(10,12,16,.85)'; g.fillStyle = '#ffe08a';
+      const lx = Math.min(CLIP.W - 70, Math.max(70, p.x + 18)); g.strokeText(name, lx, p.y + 22); g.fillText(name, lx, p.y + 22);
+    }
+    g.restore();
+  }
 }
 // La chispa se desintegra: átomos que se desprenden hacia atrás por la velocidad.
 function drawAtoms(g, F, s, w) {
